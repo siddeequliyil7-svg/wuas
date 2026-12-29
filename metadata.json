@@ -1,0 +1,6 @@
+{
+  "name": "WUAS | Articles, Books, Videos & Darses",
+  "description": "WUAS is a modern digital learning and publishing platform featuring curated articles, books, video lectures, and study circles.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

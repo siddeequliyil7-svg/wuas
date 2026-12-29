@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="ml">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Contact &amp; Privacy — WUAS</title>
+    <meta name="description" content="Contact WUAS and review our privacy and reading statistics notice.">
+    <meta name="theme-color" content="#0B6E8A">
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg">
+    <link rel="alternate icon" href="/favicon.ico">
+    <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Malayalam:wght@400;500;600;700&family=Noto+Serif+Malayalam:wght@500;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="./tailwind.css">
+    <script>
+        (function() {
+            try {
+                var s = localStorage.getItem("nuqtha_theme") || localStorage.getItem("theme");
+                if (s === "dark") {
+                    document.documentElement.classList.add("dark");
+                    document.documentElement.style.colorScheme = "dark";
+                } else {
+                    document.documentElement.classList.remove("dark");
+                    document.documentElement.style.colorScheme = "light";
+                }
+            } catch (e) {}
+        })();
+    </script>
+    <link rel="stylesheet" href="styles.css">
+</head>
+<body class="bg-[var(--bg)] text-[var(--text)] antialiased min-h-screen flex flex-col justify-between selection:bg-[#0B6E8A] selection:text-white">
+
+    <!-- Minimal Sticky Header -->
+    <header class="sticky top-0 z-40 bg-[var(--surface)]/95 backdrop-blur-md border-b border-[var(--border)]">
+        <div class="w-full max-w-[480px] mx-auto px-4 h-14 flex items-center justify-between">
+            <a href="/" class="inline-flex items-center gap-2.5 min-h-[44px] pr-2 rounded-xl transition">
+                <img src="/icons/wuas-mark.svg" alt="" width="30" height="30" class="w-[30px] h-[30px] rounded-lg shrink-0" />
+                <span class="text-[17px] font-bold tracking-tight text-[#12303B] dark:text-[#E6F0F2]">WUAS</span>
+            </a>
+            <a href="/" class="inline-flex items-center min-h-[44px] px-2 text-xs font-semibold text-[#0B6E8A] dark:text-[#6CC4DA] hover:underline">← Home</a>
+        </div>
+    </header>
+
+    <!-- Main Content -->
+    <main class="w-full max-w-[480px] mx-auto px-4 py-6 space-y-5 flex-1">
+        <section class="bg-[var(--surface)] border border-[var(--border)] rounded-2xl p-5 shadow-xs space-y-4">
+            <span class="text-xs font-semibold text-[#0B6E8A] dark:text-[#6CC4DA] block">About &amp; Contact</span>
+            <h1 class="text-xl font-bold leading-snug text-[#12303B] dark:text-[#E6F0F2]" style="font-family: 'Noto Serif Malayalam', serif;">
+                WUAS — ബന്ധപ്പെടുക &amp; സ്വകാര്യതാ നയം
+            </h1>
+            <p class="text-sm text-[var(--text-muted)] leading-relaxed">
+                മലയാളത്തിലുള്ള ആഴമുള്ള സാംസ്കാരിക, ചരിത്ര, ചിന്താപരമായ ലേഖനങ്ങളും പുസ്തകങ്ങളും വായനക്കാരിലേക്ക് എത്തിക്കുന്ന ഡിജിറ്റൽ പ്രസിദ്ധീകരണമാണ് <strong>WUAS</strong>. നിർദ്ദേശങ്ങൾ, അഭിപ്രായങ്ങൾ, അല്ലെങ്കിൽ വായനക്കാരുടെ അക്കൗണ്ട് സഹായം എന്നിവയ്ക്കായി ഞങ്ങളുമായി ബന്ധപ്പെടാം.
+            </p>
+            <div class="grid grid-cols-1 gap-3 pt-1">
+                <div class="p-4 rounded-xl bg-[var(--bg)] border border-[var(--border)] space-y-1">
+                    <span class="text-[11px] font-semibold text-[#0B6E8A] dark:text-[#6CC4DA]">Editorial &amp; Reader Support</span>
+                    <p class="text-sm font-bold text-[#12303B] dark:text-[#E6F0F2]">nuqthajournal@gmail.com</p>
+                    <p class="text-xs text-[var(--text-muted)]">Corrections, submissions &amp; general feedback</p>
+                </div>
+                <div class="p-4 rounded-xl bg-[var(--bg)] border border-[var(--border)] space-y-1">
+                    <span class="text-[11px] font-semibold text-[#0B6E8A] dark:text-[#6CC4DA]">Privacy &amp; Data Requests</span>
+                    <p class="text-sm font-bold text-[#12303B] dark:text-[#E6F0F2]">https://nuqtha.vercel.app</p>
+                    <p class="text-xs text-[var(--text-muted)] dark:text-slate-400">Account analytics removal requests honored cleanly</p>
+                </div>
+            </div>
+        </section>
+
+        <!-- Privacy & Reading Statistics Notice -->
+        <section id="privacy" class="bg-[var(--surface)] dark:bg-[#12141d] border border-[var(--border)] dark:border-white/10 rounded-3xl p-6 sm:p-10 shadow-sm space-y-5">
+            <div class="flex items-center gap-2.5">
+                <span class="text-xl">🔒</span>
+                <h2 class="text-xl font-black font-english">Privacy &amp; Anonymous Reading Statistics</h2>
+            </div>
+
+            <div class="space-y-3 text-sm text-[var(--text-muted)] dark:text-slate-300 leading-relaxed font-['Noto_Sans_Malayalam']">
+                <p>
+                    വായനക്കാരുടെ സ്വകാര്യതയ്ക്ക് WUAS പൂർണ്ണ മുൻഗണന നൽകുന്നു. സൈറ്റിന്റെ ഗുണനിലവാരം മെച്ചപ്പെടുത്തുന്നതിനും ജനപ്രിയമായ ലേഖനങ്ങൾ തിരിച്ചറിയുന്നതിനുമായി പരിമിതമായതും സുരക്ഷിതവുമായ വായനാ വിവരങ്ങൾ മാത്രമാണ് ശേഖരിക്കുന്നത്:
+                </p>
+                <ul class="list-disc pl-5 space-y-2 text-xs sm:text-sm font-english">
+                    <li>
+                        <strong>Anonymous Reading Statistics:</strong> When you read an article or book chapter, we record an aggregated view count (deduplicated once every 30 minutes using a browser-local random device ID). We <strong>never</strong> store IP addresses, precise GPS locations, or third-party ad tracking cookies.
+                    </li>
+                    <li>
+                        <strong>Signed-In Reader Accounts:</strong> When you sign in via Google, Email, or Phone, we store basic account metadata (display name, email/phone, sign-in timestamps, login count, and coarse browser/OS label) to support single-device protection, saved library access, and paid book unlocks.
+                    </li>
+                    <li>
+                        <strong>Data Deletion Requests:</strong> You may request deletion of your login and view analytics history at any time by contacting our editorial team. Removing analytics logs preserves any books or chapters you have purchased.
+                    </li>
+                </ul>
+            </div>
+        </section>
+    </main>
+
+    <!-- Footer -->
+    <footer class="border-t border-[var(--border)] dark:border-white/10 py-6 text-center text-xs text-[var(--text-muted)] dark:text-slate-400 font-english">
+        &copy; <span id="year"></span> WUAS &bull; Privacy-Respecting Reading Platform
+    </footer>
+
+    <script type="module">
+        import { applySavedTheme } from "./theme.js";
+        applySavedTheme();
+        const yearEl = document.getElementById("year");
+        if (yearEl) yearEl.textContent = String(new Date().getFullYear());
+    </script>
+</body>
+</html>
