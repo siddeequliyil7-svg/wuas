@@ -843,6 +843,7 @@ function initAdminDashboard() {
 
     // safeInit imported from ./js/ui-safe.js
 
+    safeInit("initAdminSidebarDrawer", initAdminSidebarDrawer);
     safeInit("initTabNavigation", initTabNavigation);
     safeInit("initArticleForm", initArticleForm);
     safeInit("initFormattingToolbar", initFormattingToolbar);
@@ -1292,6 +1293,90 @@ if (document.readyState === "loading") {
 /* ═══════════════════════════════════════════════════════════
    1. 4-FOLDER TAB NAVIGATION LOGIC
    ═══════════════════════════════════════════════════════════ */
+const ADMIN_SIDEBAR_STORAGE_KEY = "wuas_admin_sidebar_collapsed";
+const ADMIN_HASH_TABS = [
+    "create",
+    "published",
+    "book",
+    "categories",
+    "videos",
+    "darses",
+    "updates",
+    "authors",
+    "users",
+    "analytics",
+    // Keep legacy routes reachable by direct URL without deleting underlying data/panes
+    "layout",
+    "menu",
+    "library",
+    "reading-bg"
+];
+
+function isAdminDesktopViewport() {
+    return typeof window !== "undefined" && window.innerWidth >= 1024;
+}
+
+function setAdminMobileDrawerOpen(open) {
+    const shell = document.getElementById("admin-shell");
+    const toggleBtn = document.getElementById("admin-sidebar-toggle");
+    if (!shell) return;
+    shell.classList.toggle("is-drawer-open", Boolean(open));
+    document.body.classList.toggle("admin-drawer-open", Boolean(open));
+    if (toggleBtn && !isAdminDesktopViewport()) {
+        toggleBtn.setAttribute("aria-expanded", open ? "true" : "false");
+    }
+}
+
+function initAdminSidebarDrawer() {
+    const shell = document.getElementById("admin-shell");
+    const toggleBtn = document.getElementById("admin-sidebar-toggle");
+    const closeBtn = document.getElementById("admin-sidebar-close");
+    const backdrop = document.getElementById("admin-sidebar-backdrop");
+    if (!shell || !toggleBtn) return;
+
+    const applyInitialDesktopState = () => {
+        if (isAdminDesktopViewport()) {
+            let collapsed = false;
+            try { collapsed = localStorage.getItem(ADMIN_SIDEBAR_STORAGE_KEY) === "1"; } catch (_) {}
+            shell.classList.toggle("is-sidebar-collapsed", collapsed);
+            shell.classList.remove("is-drawer-open");
+            document.body.classList.remove("admin-drawer-open");
+            toggleBtn.setAttribute("aria-expanded", collapsed ? "false" : "true");
+        } else {
+            toggleBtn.setAttribute("aria-expanded", shell.classList.contains("is-drawer-open") ? "true" : "false");
+        }
+    };
+
+    applyInitialDesktopState();
+
+    toggleBtn.addEventListener("click", () => {
+        if (isAdminDesktopViewport()) {
+            const nextCollapsed = !shell.classList.contains("is-sidebar-collapsed");
+            shell.classList.toggle("is-sidebar-collapsed", nextCollapsed);
+            toggleBtn.setAttribute("aria-expanded", nextCollapsed ? "false" : "true");
+            try { localStorage.setItem(ADMIN_SIDEBAR_STORAGE_KEY, nextCollapsed ? "1" : "0"); } catch (_) {}
+        } else {
+            setAdminMobileDrawerOpen(!shell.classList.contains("is-drawer-open"));
+        }
+    });
+
+    if (closeBtn) {
+        closeBtn.addEventListener("click", () => setAdminMobileDrawerOpen(false));
+    }
+
+    if (backdrop) {
+        backdrop.addEventListener("click", () => setAdminMobileDrawerOpen(false));
+    }
+
+    document.addEventListener("keydown", (e) => {
+        if (e.key === "Escape" && shell.classList.contains("is-drawer-open")) {
+            setAdminMobileDrawerOpen(false);
+        }
+    });
+
+    window.addEventListener("resize", applyInitialDesktopState);
+}
+
 function initTabNavigation() {
     const tabButtons = document.querySelectorAll(".admin-tab-btn");
 
@@ -1300,6 +1385,9 @@ function initTabNavigation() {
             const tabName = btn.dataset.tab;
             if (tabName) {
                 switchAdminTab(tabName);
+                if (!isAdminDesktopViewport()) {
+                    setAdminMobileDrawerOpen(false);
+                }
             }
         });
     });
@@ -1315,15 +1403,20 @@ function initTabNavigation() {
         });
     });
 
-    // Check URL hash on load (e.g. #tab=published, #tab=layout, #tab=book)
-    const hash = window.location.hash.replace("#tab=", "").trim();
-    if (["create", "book", "layout", "published", "authors", "menu", "analytics", "users", "library", "reading-bg", "categories"].includes(hash)) {
-        try {
-            switchAdminTab(hash);
-        } catch (err) {
-            console.warn("[AdminTab] Deferred initial tab switch:", err);
+    const applyHashTab = () => {
+        const hash = window.location.hash.replace("#tab=", "").trim();
+        if (ADMIN_HASH_TABS.includes(hash)) {
+            try {
+                switchAdminTab(hash);
+            } catch (err) {
+                console.warn("[AdminTab] Deferred initial tab switch:", err);
+            }
         }
-    }
+    };
+
+    // Check URL hash on load (e.g. #tab=published, #tab=videos, #tab=darses, #tab=updates)
+    applyHashTab();
+    window.addEventListener("hashchange", applyHashTab);
 }
 
 export function switchAdminTab(tabName) {

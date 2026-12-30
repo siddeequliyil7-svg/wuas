@@ -40,6 +40,7 @@ import { openYouTubePlayerSheet } from "./js/player-sheet.js";
 import { parseYouTubeUrl, sanitizeHttpsUrl } from "./js/media-utils.js";
 import { trackMediaOpen } from "./js/analytics-tracker.js";
 import {
+    DEMO_UPDATE_ITEM,
     fetchHomeUpdatesSetting,
     fetchSocialLinksSetting,
     formatUpdateDate,
@@ -3595,9 +3596,13 @@ async function renderHomeUpdatesInto(container) {
         const darsClasses = Array.isArray(darsData?.classes) ? darsData.classes : [];
         const visibleAdminItems = (setting?.items || []).filter(it => it && it.visible !== false);
 
+        const autoItems = visibleAdminItems.length > 0
+            ? []
+            : resolveAutoFallbackUpdates(videos, darsFolders, darsClasses);
+
         const resolvedItems = visibleAdminItems.length > 0
             ? visibleAdminItems.map(it => hydrateAdminUpdateItem(it, videos, darsFolders, darsClasses)).filter(Boolean)
-            : resolveAutoFallbackUpdates(videos, darsFolders, darsClasses);
+            : (autoItems.length > 0 ? autoItems : [DEMO_UPDATE_ITEM]);
 
         if (resolvedItems.length === 0) {
             section.innerHTML = "";
@@ -3607,7 +3612,7 @@ async function renderHomeUpdatesInto(container) {
 
         const rowsHtml = resolvedItems.map((item, idx) => {
             const typeKey = item.sourceType === "dars_category" || item.sourceType === "dars_class" ? "dars" : (item.sourceType || "custom");
-            const typeLabel = UPDATE_TYPE_LABELS[item.sourceType] || "Update";
+            const typeLabel = item.isDemo ? "Demo Preview" : (UPDATE_TYPE_LABELS[item.sourceType] || "Update");
             const dateText = formatUpdateDate(item.dateMs);
             const fallbackSvg = UPDATE_FALLBACK_ICON_SVGS[typeKey] || UPDATE_FALLBACK_ICON_SVGS.custom;
             const thumbHtml = item.imageUrl

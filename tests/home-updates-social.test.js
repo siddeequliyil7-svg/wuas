@@ -119,4 +119,21 @@ test("index.html includes #wuas-footer-social inside .wuas-footer and admin.html
     assert.match(adminHtml, /id="updates-admin"/);
 });
 
+test("DEMO_UPDATE_ITEM and DEFAULT_SOCIAL_LINKS_CONFIG are safe preview-only fallbacks", async () => {
+    const { DEMO_UPDATE_ITEM, DEFAULT_SOCIAL_LINKS_CONFIG } = await import("../js/home-settings-store.js");
+    assert.equal(DEMO_UPDATE_ITEM.isDemo, true);
+    assert.equal(DEMO_UPDATE_ITEM.link, "");
+    assert.equal(DEMO_UPDATE_ITEM.imageUrl, "");
+    assert.match(DEMO_UPDATE_ITEM.title, /Demo Preview/i);
+
+    for (const key of ["facebook", "whatsapp", "instagram", "youtube", "telegram"]) {
+        assert.equal(DEFAULT_SOCIAL_LINKS_CONFIG[key].enabled, false);
+        assert.equal(DEFAULT_SOCIAL_LINKS_CONFIG[key].rawInput, "");
+        assert.equal(DEFAULT_SOCIAL_LINKS_CONFIG[key].url, "");
+    }
+
+    const appJs = fs.readFileSync(path.resolve("app.js"), "utf8");
+    assert.match(appJs, /autoItems\.length > 0 \? autoItems : \[DEMO_UPDATE_ITEM\]/);
+});
+
 console.log(`\nAll ${passed} Home/Updates/Social tests passed.`);

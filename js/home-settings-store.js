@@ -34,6 +34,43 @@ export const UPDATE_TYPE_LABELS = {
 };
 
 /**
+ * Default social links state: every platform starts disabled and empty so icons stay hidden
+ * until explicitly configured and turned on in Admin Panel -> Updates & Social.
+ * Sample placeholder formats (commented out, not live links/numbers):
+ *   facebook:  "https://facebook.com/yourpage"
+ *   whatsapp:  "https://whatsapp.com/channel/..." or "+910000000000"
+ *   instagram: "https://instagram.com/yourhandle"
+ *   youtube:   "https://youtube.com/@yourchannel"
+ *   telegram:  "https://t.me/yourchannel"
+ */
+export const DEFAULT_SOCIAL_LINKS_CONFIG = Object.freeze({
+    facebook: Object.freeze({ rawInput: "", url: "", enabled: false }),
+    whatsapp: Object.freeze({ rawInput: "", url: "", enabled: false }),
+    instagram: Object.freeze({ rawInput: "", url: "", enabled: false }),
+    youtube: Object.freeze({ rawInput: "", url: "", enabled: false }),
+    telegram: Object.freeze({ rawInput: "", url: "", enabled: false })
+});
+
+/**
+ * Safe, non-breaking demo fallback shown ONLY when BOTH admin updates and the
+ * 5 latest published items fallback are empty (e.g., blank preview/testing environment).
+ */
+export const DEMO_UPDATE_ITEM = Object.freeze({
+    id: "demo-preview-update",
+    kind: "custom",
+    sourceType: "custom",
+    sourceId: "",
+    sourceFolderId: "",
+    title: "Welcome to WUAS Updates (Demo Preview)",
+    text: "Sample preview item shown only when no admin updates or published items are available.",
+    imageUrl: "",
+    link: "",
+    dateMs: 0,
+    visible: true,
+    isDemo: true
+});
+
+/**
  * Converts a WhatsApp phone number OR channel/group/wa.me HTTPS URL into a safe HTTPS URL.
  * Returns "" if invalid.
  */
