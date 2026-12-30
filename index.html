@@ -341,15 +341,18 @@
     <!-- MINIMAL FOOTER (Unobtrusive, sits cleanly above fixed bottom nav) -->
     <footer class="wuas-footer flex-shrink-0">
         <div class="wuas-footer-inner">
-            <span>&copy; 2026 WUAS</span>
-            <div class="flex items-center gap-4">
-                <button type="button" data-install class="footer-install-button wuas-footer-action">
-                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m0 0 5-5m-5 5-5-5"/><path d="M5 20h14"/></svg>
-                    <span>Install</span>
-                </button>
-                <a href="admin.html" id="footer-admin-link" class="hover:text-[#0B6E8A] transition hidden">Admin Portal</a>
-                <a href="contact.html" class="hover:text-[#0B6E8A] transition">Contact</a>
-                <a href="contact.html#privacy" class="hover:text-[#0B6E8A] transition">Privacy</a>
+            <div id="wuas-footer-social" class="wuas-footer-social hidden" aria-label="Social media links"></div>
+            <div class="wuas-footer-row">
+                <span>&copy; 2026 WUAS</span>
+                <div class="wuas-footer-links">
+                    <button type="button" data-install class="footer-install-button wuas-footer-action">
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m0 0 5-5m-5 5-5-5"/><path d="M5 20h14"/></svg>
+                        <span>Install</span>
+                    </button>
+                    <a href="admin.html" id="footer-admin-link" class="hover:text-[#0B6E8A] transition hidden">Admin Portal</a>
+                    <a href="contact.html" class="hover:text-[#0B6E8A] transition">Contact</a>
+                    <a href="contact.html#privacy" class="hover:text-[#0B6E8A] transition">Privacy</a>
+                </div>
             </div>
         </div>
     </footer>

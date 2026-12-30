@@ -222,14 +222,23 @@
                 <span class="tab-icon">🎨</span>
                 <span class="truncate">വായനാ പശ്ചാത്തലം (Reading)</span>
             </button>
+            <button type="button" class="admin-tab-btn flex-1 justify-center" data-tab="videos">
+                <span class="tab-icon">🎬</span>
+                <span class="truncate">വീഡിയോകൾ (Videos)</span>
+                <span id="tab-videos-badge" class="tab-badge">0</span>
+            </button>
             <button type="button" class="admin-tab-btn flex-1 justify-center" data-tab="darses">
                 <span class="tab-icon">🎓</span>
-                <span class="truncate">Darses</span>
+                <span class="truncate">ദർസുകൾ (Darses)</span>
                 <span id="tab-darses-badge" class="tab-badge">0</span>
             </button>
             <button type="button" class="admin-tab-btn flex-1 justify-center" data-tab="categories">
                 <span class="tab-icon">🏷️</span>
                 <span class="truncate">Categories</span>
+            </button>
+            <button type="button" class="admin-tab-btn flex-1 justify-center" data-tab="updates">
+                <span class="tab-icon">📢</span>
+                <span class="truncate">Updates &amp; Social</span>
             </button>
         </nav>
 
@@ -1725,6 +1734,21 @@
                             </div>
                         </div>
                     </div>
+
+                    <div class="grid grid-cols-1 lg:grid-cols-2 gap-4 pt-3 border-t border-[#ebdccb]/60">
+                        <div class="space-y-2">
+                            <h4 class="text-xs font-black uppercase tracking-wider text-red-700 font-english">Top 10 Videos</h4>
+                            <div id="top-videos-list" class="space-y-2">
+                                <p class="text-xs text-[#8c7a6b] py-6 text-center font-english">Loading top videos...</p>
+                            </div>
+                        </div>
+                        <div class="space-y-2">
+                            <h4 class="text-xs font-black uppercase tracking-wider text-sky-700 font-english">Top 10 Dars Classes</h4>
+                            <div id="top-dars-classes-list" class="space-y-2">
+                                <p class="text-xs text-[#8c7a6b] py-6 text-center font-english">Loading top dars classes...</p>
+                            </div>
+                        </div>
+                    </div>
                 </div>
 
                 <!-- 2. Live Reading Activity Stream -->
@@ -2094,12 +2118,20 @@
             <div id="reading-bg-admin" class="max-w-5xl mx-auto bg-white dark:bg-[#12141d] p-6 md:p-8 rounded-3xl border border-[#ebdccb] dark:border-white/10 shadow-sm"></div>
         </div>
 
+        <div class="admin-tab-pane" data-pane="videos">
+            <div id="videos-admin" class="max-w-5xl mx-auto bg-white dark:bg-[#12141d] p-6 md:p-8 rounded-3xl border border-slate-200 dark:border-white/10 shadow-sm"></div>
+        </div>
+
         <div class="admin-tab-pane" data-pane="darses">
             <div id="darses-admin" class="max-w-5xl mx-auto bg-white dark:bg-[#12141d] p-6 md:p-8 rounded-3xl border border-slate-200 dark:border-white/10 shadow-sm"></div>
         </div>
 
         <div class="admin-tab-pane" data-pane="categories">
             <div id="category-admin" class="max-w-5xl mx-auto bg-white dark:bg-[#12141d] p-6 md:p-8 rounded-3xl border border-[#ebdccb] dark:border-white/10 shadow-sm"></div>
+        </div>
+
+        <div class="admin-tab-pane" data-pane="updates">
+            <div id="updates-admin" class="max-w-5xl mx-auto bg-white dark:bg-[#12141d] p-6 md:p-8 rounded-3xl border border-slate-200 dark:border-white/10 shadow-sm"></div>
         </div>
 
     </main>

@@ -32,6 +32,73 @@ service cloud.firestore {
       return id is string && id.size() > 0 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
     }
 
+    function isHttpsUrl(val, maxLen) {
+      return val is string
+        && val.size() > 8
+        && val.size() <= maxLen
+        && val.matches('^https://[^\\s]+$');
+    }
+
+    function isOptionalHttpsUrl(data, key, maxLen) {
+      return !data.keys().hasAny([key])
+        || data[key] == ''
+        || isHttpsUrl(data[key], maxLen);
+    }
+
+    function isValidMediaStatus(val) {
+      return val in ['draft', 'published'];
+    }
+
+    function isValidVideoItemData(data) {
+      return data.keys().hasOnly([
+          'videoId', 'playlistId', 'url', 'title', 'channel', 'duration',
+          'thumbnailUrl', 'status', 'order', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasAll(['url', 'title', 'status', 'order'])
+        && isHttpsUrl(data.url, 1000)
+        && data.title is string && data.title.size() > 0 && data.title.size() <= 200
+        && (!data.keys().hasAny(['videoId']) || (data.videoId is string && data.videoId.size() <= 32))
+        && (!data.keys().hasAny(['playlistId']) || (data.playlistId is string && data.playlistId.size() <= 80))
+        && (!data.keys().hasAny(['channel']) || (data.channel is string && data.channel.size() <= 120))
+        && (!data.keys().hasAny(['duration']) || (data.duration is string && data.duration.size() <= 32))
+        && isOptionalHttpsUrl(data, 'thumbnailUrl', 500)
+        && isValidMediaStatus(data.status)
+        && (data.order is int || data.order is float);
+    }
+
+    function isValidDarsCategoryData(data) {
+      return data.keys().hasOnly([
+          'title', 'slug', 'description', 'coverUrl', 'accentColor',
+          'status', 'order', 'classCount', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasAll(['title', 'status', 'order'])
+        && data.title is string && data.title.size() > 0 && data.title.size() <= 200
+        && (!data.keys().hasAny(['slug']) || (data.slug is string && data.slug.size() <= 120))
+        && (!data.keys().hasAny(['description']) || (data.description is string && data.description.size() <= 500))
+        && isOptionalHttpsUrl(data, 'coverUrl', 1000)
+        && (!data.keys().hasAny(['accentColor']) || (data.accentColor is string && data.accentColor.size() <= 20))
+        && isValidMediaStatus(data.status)
+        && (data.order is int || data.order is float)
+        && (!data.keys().hasAny(['classCount']) || ((data.classCount is int || data.classCount is float) && data.classCount >= 0));
+    }
+
+    function isValidDarsClassData(data) {
+      return data.keys().hasOnly([
+          'categoryId', 'title', 'description', 'url', 'linkType',
+          'videoId', 'playlistId', 'status', 'order', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasAll(['categoryId', 'title', 'url', 'linkType', 'status', 'order'])
+        && data.categoryId is string && data.categoryId.size() > 0 && data.categoryId.size() <= 128
+        && data.title is string && data.title.size() > 0 && data.title.size() <= 200
+        && (!data.keys().hasAny(['description']) || (data.description is string && data.description.size() <= 500))
+        && isHttpsUrl(data.url, 1000)
+        && data.linkType in ['youtube', 'telegram', 'link']
+        && (!data.keys().hasAny(['videoId']) || (data.videoId is string && data.videoId.size() <= 32))
+        && (!data.keys().hasAny(['playlistId']) || (data.playlistId is string && data.playlistId.size() <= 80))
+        && isValidMediaStatus(data.status)
+        && (data.order is int || data.order is float);
+    }
+
     function isAllowedUserClientKeys(keys) {
       return keys.hasOnly([
         'uid', 'displayName', 'name', 'email', 'phoneNumber',
@@ -84,6 +151,24 @@ service cloud.firestore {
     match /books/{bookId} {
       allow read: if isApprovedAdmin() || isPublished();
       allow create, update, delete: if isApprovedAdmin();
+    }
+
+    match /video_items/{videoId} {
+      allow read: if isApprovedAdmin() || resource.data.status == 'published';
+      allow create, update: if isApprovedAdmin() && isValidVideoItemData(incoming());
+      allow delete: if isApprovedAdmin();
+    }
+
+    match /dars_categories/{categoryId} {
+      allow read: if isApprovedAdmin() || resource.data.status == 'published';
+      allow create, update: if isApprovedAdmin() && isValidDarsCategoryData(incoming());
+      allow delete: if isApprovedAdmin();
+    }
+
+    match /dars_classes/{classId} {
+      allow read: if isApprovedAdmin() || resource.data.status == 'published';
+      allow create, update: if isApprovedAdmin() && isValidDarsClassData(incoming());
+      allow delete: if isApprovedAdmin();
     }
 
     match /authors/{authorId} {

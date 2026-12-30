@@ -5,6 +5,8 @@ import { mergeBookRecords } from "./book-data.js";
 import { initLibraryAdmin } from "./admin-library.js";
 import { initCategoryAdmin } from "./admin-categories.js";
 import { initDarsAdmin } from "./admin-darses.js";
+import { initVideosAdmin } from "./admin-videos.js";
+import { initHomeSettingsAdmin } from "./admin-home-settings.js";
 import { initReadingBgAdmin } from "./admin-reading-bg.js";
 import {
     APPROVED_ADMIN_EMAILS,
@@ -1385,9 +1387,19 @@ export function switchAdminTab(tabName) {
         if (root && !root.dataset.categoriesInitialized) initCategoryAdmin(root);
     }
 
+    if (tabName === "videos") {
+        const root = document.getElementById("videos-admin");
+        if (root && !root.dataset.videosInitialized) initVideosAdmin(root);
+    }
+
     if (tabName === "darses") {
         const root = document.getElementById("darses-admin");
         if (root && !root.dataset.darsInitialized) initDarsAdmin(root);
+    }
+
+    if (tabName === "updates") {
+        const root = document.getElementById("updates-admin");
+        if (root && !root.dataset.homeSettingsInitialized) initHomeSettingsAdmin(root);
     }
 }
 

@@ -76,8 +76,8 @@ export function createTrackViewHandler(deps = {}) {
 
             const body = await parseJsonRequestBody(req);
             const itemType = String(body?.itemType || "").trim().toLowerCase();
-            if (itemType !== "article" && itemType !== "chapter") {
-                return res.status(400).json({ error: "Invalid itemType. Expected 'article' or 'chapter'." });
+            if (itemType !== "article" && itemType !== "chapter" && itemType !== "video" && itemType !== "dars_class") {
+                return res.status(400).json({ error: "Invalid itemType. Expected 'article', 'chapter', 'video', or 'dars_class'." });
             }
 
             const itemId = sanitizeServerString(body?.itemId, 128);
@@ -143,20 +143,28 @@ export function createTrackViewHandler(deps = {}) {
                 });
             }
 
-            // Read target article/chapter document server-side to verify published status
-            let itemSnap = await getDocFn(`articles/${itemId}`, serviceToken);
+            // Read target document server-side to verify published status
+            const targetCollection = itemType === "video"
+                ? "video_items"
+                : (itemType === "dars_class" ? "dars_classes" : "articles");
+            const itemSnap = await getDocFn(`${targetCollection}/${itemId}`, serviceToken);
             if (!itemSnap.exists) {
                 return res.status(404).json({ counted: false, reason: "not_found" });
             }
 
             const itemData = itemSnap.data || {};
-            if (!isPubliclyPublished(itemData)) {
+            const isItemPublished = (itemType === "video" || itemType === "dars_class")
+                ? String(itemData.status || "").trim().toLowerCase() === "published"
+                : isPubliclyPublished(itemData);
+            if (!isItemPublished) {
                 return res.status(200).json({ counted: false, reason: "unpublished" });
             }
 
             const resolvedBookId = itemType === "chapter"
                 ? sanitizeServerString(requestedBookId || itemData.bookId || itemData.parentBookId || "", 128)
-                : "";
+                : (itemType === "dars_class"
+                    ? sanitizeServerString(requestedBookId || itemData.categoryId || "", 128)
+                    : "");
 
             // Resolve whether logged-in viewer had paid for chapter's book
             let viewerPaid = false;

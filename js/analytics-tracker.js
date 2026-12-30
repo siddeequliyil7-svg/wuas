@@ -363,6 +363,88 @@ export async function trackContentView({ itemType = "article", itemId = "", book
     }
 }
 
+/**
+ * Non-blocking view beacon for Videos and Dars classes.
+ * Excludes approved admins and debounces repeat taps within 5 seconds.
+ */
+export async function trackMediaOpen({ itemType = "video", itemId = "", bookId = "" } = {}) {
+    const cleanType = String(itemType || "").trim().toLowerCase();
+    const cleanId = String(itemId || "").trim();
+    const cleanBookId = String(bookId || "").trim();
+    if (!cleanId || (cleanType !== "video" && cleanType !== "dars_class")) {
+        return { counted: false, reason: "invalid_item" };
+    }
+
+    const cachedUser = getCachedAuthUser() || (typeof window !== "undefined" ? window.currentUser : null);
+    if (isAdminAnalyticsExcluded(cachedUser)) {
+        return { counted: false, reason: "admin_excluded" };
+    }
+
+    const dispatchKey = `${cleanType}:${cleanId}`;
+    const nowMs = Date.now();
+    const lastDispatchedAt = recentViewDispatchTimestamps.get(dispatchKey) || 0;
+    if (nowMs - lastDispatchedAt < 5000) {
+        return { counted: false, reason: "debounced_window" };
+    }
+    recentViewDispatchTimestamps.set(dispatchKey, nowMs);
+
+    try {
+        let idToken = "";
+        try {
+            const authMod = await Promise.race([
+                loadFirebaseAuth(),
+                new Promise((resolve) => setTimeout(() => resolve(null), 900))
+            ]);
+            const fbUser = authMod?.auth?.currentUser || null;
+            if (fbUser) {
+                if (isAdminAnalyticsExcluded({
+                    email: fbUser.email || "",
+                    phoneNumber: fbUser.phoneNumber || "",
+                    uid: fbUser.uid
+                })) {
+                    return { counted: false, reason: "admin_excluded" };
+                }
+                idToken = await fbUser.getIdToken().catch(() => "");
+            }
+        } catch (_) {
+            idToken = "";
+        }
+
+        const payload = {
+            itemType: cleanType,
+            itemId: cleanId,
+            bookId: cleanBookId,
+            deviceId: getOrCreateAnonymousDeviceId()
+        };
+        if (idToken) payload.idToken = idToken;
+
+        const bodyJson = JSON.stringify(payload);
+        if (typeof navigator !== "undefined" && typeof navigator.sendBeacon === "function") {
+            const blob = new Blob([bodyJson], { type: "application/json" });
+            const queued = navigator.sendBeacon("/api/track-view", blob);
+            if (queued) {
+                return { counted: true, via: "beacon" };
+            }
+        }
+
+        if (typeof fetch === "function") {
+            fetch("/api/track-view", {
+                method: "POST",
+                keepalive: true,
+                headers: {
+                    "Content-Type": "application/json",
+                    ...(idToken ? { Authorization: `Bearer ${idToken}` } : {})
+                },
+                body: bodyJson
+            }).catch(() => {});
+            return { counted: true, via: "fetch" };
+        }
+        return { counted: false, reason: "no_transport" };
+    } catch (_) {
+        return { counted: false, reason: "network_error" };
+    }
+}
+
 // Active session tracking state in current window
 let currentSession = {
     historyDocId: null,
@@ -611,6 +693,7 @@ function listenAuthUpgrade(historyDocId) {
 if (typeof window !== "undefined") {
     window.trackReadingActivity = trackReadingActivity;
     window.trackContentView = trackContentView;
+    window.trackMediaOpen = trackMediaOpen;
     window.syncUserProfileToFirestore = syncUserProfileToFirestore;
     window.recordUserLoginSession = recordUserLoginSession;
     window.getOrCreateGuestId = getOrCreateGuestId;

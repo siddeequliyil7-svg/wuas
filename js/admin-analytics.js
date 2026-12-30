@@ -459,6 +459,8 @@ export function renderUsersTab() {
 export function renderTopAnalyticsDashboard() {
     const articlesEl = document.getElementById("top-articles-list");
     const chaptersEl = document.getElementById("top-chapters-list");
+    const videosEl = document.getElementById("top-videos-list");
+    const darsClassesEl = document.getElementById("top-dars-classes-list");
     const activeUsersEl = document.getElementById("most-active-users-list");
 
     const topArticles = rankTopStatsItems(analyticsState.statsById, analyticsState.dailyByStatId, {
@@ -469,6 +471,18 @@ export function renderTopAnalyticsDashboard() {
     });
     const topChapters = rankTopStatsItems(analyticsState.statsById, analyticsState.dailyByStatId, {
         itemType: "chapter",
+        timeframe: analyticsState.timeframe,
+        limitCount: 10,
+        articlesById: analyticsState.articlesById
+    });
+    const topVideos = rankTopStatsItems(analyticsState.statsById, analyticsState.dailyByStatId, {
+        itemType: "video",
+        timeframe: analyticsState.timeframe,
+        limitCount: 10,
+        articlesById: analyticsState.articlesById
+    });
+    const topDarsClasses = rankTopStatsItems(analyticsState.statsById, analyticsState.dailyByStatId, {
+        itemType: "dars_class",
         timeframe: analyticsState.timeframe,
         limitCount: 10,
         articlesById: analyticsState.articlesById
@@ -516,6 +530,46 @@ export function renderTopAnalyticsDashboard() {
                     </div>
                 `;
             }).join("");
+    }
+
+    if (videosEl) {
+        videosEl.innerHTML = topVideos.length === 0
+            ? `<p class="text-xs text-[#8c7a6b] py-6 text-center font-english">No video opens recorded for this period yet.</p>`
+            : topVideos.map((item, idx) => `
+                <div class="flex items-center justify-between gap-3 p-3 rounded-xl bg-red-50/40 border border-red-100 hover:border-red-300 transition">
+                    <div class="flex items-center gap-2.5 min-w-0">
+                        <span class="w-6 h-6 rounded-lg bg-red-100 text-red-700 font-black text-xs flex items-center justify-center flex-shrink-0 font-english">${idx + 1}</span>
+                        <div class="min-w-0">
+                            <div class="text-xs font-bold text-[#1e1b18] truncate">${escapeAdminAnalyticsHtml(item.title)}</div>
+                            <span class="text-[10px] text-[#8c7a6b] font-english">${item.unique} unique &bull; ${item.loggedIn} logged-in</span>
+                        </div>
+                    </div>
+                    <div class="flex items-center gap-2 flex-shrink-0">
+                        <span class="text-xs font-black text-[#1e1b18] font-english">${item.views} opens</span>
+                        <button type="button" data-action="view-item-stats" data-type="video" data-id="${escapeAdminAnalyticsHtml(item.itemId)}" data-title="${escapeAdminAnalyticsHtml(item.title)}" class="px-2 py-1 rounded-lg bg-white border border-red-200 hover:border-red-400 text-[10px] font-bold text-red-700 font-english cursor-pointer">Details</button>
+                    </div>
+                </div>
+            `).join("");
+    }
+
+    if (darsClassesEl) {
+        darsClassesEl.innerHTML = topDarsClasses.length === 0
+            ? `<p class="text-xs text-[#8c7a6b] py-6 text-center font-english">No dars class opens recorded for this period yet.</p>`
+            : topDarsClasses.map((item, idx) => `
+                <div class="flex items-center justify-between gap-3 p-3 rounded-xl bg-sky-50/40 border border-sky-100 hover:border-sky-300 transition">
+                    <div class="flex items-center gap-2.5 min-w-0">
+                        <span class="w-6 h-6 rounded-lg bg-sky-100 text-sky-800 font-black text-xs flex items-center justify-center flex-shrink-0 font-english">${idx + 1}</span>
+                        <div class="min-w-0">
+                            <div class="text-xs font-bold text-[#1e1b18] truncate">${escapeAdminAnalyticsHtml(item.title)}</div>
+                            <span class="text-[10px] text-[#8c7a6b] font-english">${item.unique} unique &bull; ${item.loggedIn} logged-in</span>
+                        </div>
+                    </div>
+                    <div class="flex items-center gap-2 flex-shrink-0">
+                        <span class="text-xs font-black text-[#1e1b18] font-english">${item.views} opens</span>
+                        <button type="button" data-action="view-item-stats" data-type="dars_class" data-id="${escapeAdminAnalyticsHtml(item.itemId)}" data-title="${escapeAdminAnalyticsHtml(item.title)}" class="px-2 py-1 rounded-lg bg-white border border-sky-200 hover:border-sky-400 text-[10px] font-bold text-sky-700 font-english cursor-pointer">Details</button>
+                    </div>
+                </div>
+            `).join("");
     }
 
     if (activeUsersEl) {

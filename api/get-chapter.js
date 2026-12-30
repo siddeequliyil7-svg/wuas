@@ -15,6 +15,7 @@ import {
     sanitizeServerString,
     verifyFirebaseIdToken
 } from "../js/server-firebase.js";
+import { resolveFirebaseProjectId } from "../js/firebase-project.js";
 
 export default async function handler(req, res) {
     applyApiSecurityHeaders(res, "POST, OPTIONS");
@@ -72,7 +73,7 @@ export default async function handler(req, res) {
             const docId = `${cleanUid}__${cleanBookId}`;
 
             try {
-                const projectId = process.env.VITE_FIREBASE_PROJECT_ID || process.env.FIREBASE_PROJECT_ID || "nuqtha-app";
+                const projectId = resolveFirebaseProjectId(process.env.VITE_FIREBASE_PROJECT_ID, process.env.FIREBASE_PROJECT_ID);
                 const token = serviceToken || authUser.idToken;
                 const firestoreRes = await fetch(`https://firestore.googleapis.com/v1/projects/${projectId}/databases/(default)/documents/purchases/${docId}`, {
                     method: "GET",
@@ -105,7 +106,7 @@ export default async function handler(req, res) {
         let chapterDate = "";
 
         try {
-            const projectId = process.env.VITE_FIREBASE_PROJECT_ID || process.env.FIREBASE_PROJECT_ID || "nuqtha-app";
+            const projectId = resolveFirebaseProjectId(process.env.VITE_FIREBASE_PROJECT_ID, process.env.FIREBASE_PROJECT_ID);
             const token = serviceToken || authUser.idToken;
             
             // Try fetching chapter by ID or slug from articles/books collection
