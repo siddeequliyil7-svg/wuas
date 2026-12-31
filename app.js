@@ -2659,19 +2659,20 @@ function renderDarsesLibrary(container) {
         const total = allFolderClasses.length;
         const accent = /^#[0-9a-f]{3,8}$/i.test(activeFolder.accentColor || "") ? activeFolder.accentColor : "#0B6E8A";
 
+        const hasHeroCover = Boolean(activeFolder.coverUrl && typeof activeFolder.coverUrl === "string" && activeFolder.coverUrl.trim());
         let html = `
-        <div class="wuas-dars-level2-head">
-            <button type="button" class="wuas-dars-back-btn" id="wuas-dars-back-folders">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg>
-                <span>ദർസുകൾ</span>
-            </button>
-            <div class="wuas-dars-folder-hero">
-                <div class="wuas-dars-hero-badge" style="background:${escapeHtml(accent)}">
-                    ${activeFolder.coverUrl
-                        ? `<img src="${escapeHtml(activeFolder.coverUrl)}" alt="${escapeHtml(activeFolder.title)}" class="wuas-dars-folder-cover" referrerpolicy="no-referrer">
-                           <span class="wuas-dars-folder-fallback hidden" data-dars-folder-fallback>${renderDarsFolderIconSvg()}</span>`
-                        : renderDarsFolderIconSvg()}
-                </div>
+            <div class="wuas-dars-level2-head">
+                <button type="button" class="wuas-dars-back-btn" id="wuas-dars-back-folders">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg>
+                    <span>ദർസുകൾ</span>
+                </button>
+                <div class="wuas-dars-folder-hero" style="border-left: 3px solid ${escapeHtml(accent)};">
+                    <div class="wuas-dars-hero-badge"${hasHeroCover ? "" : ` style="background:${escapeHtml(accent)}"`}>
+                        ${hasHeroCover
+                            ? `<img src="${escapeHtml(activeFolder.coverUrl)}" alt="${escapeHtml(activeFolder.title)}" class="wuas-dars-folder-cover" referrerpolicy="no-referrer">
+                               <span class="wuas-dars-folder-fallback hidden" data-dars-folder-fallback style="background:${escapeHtml(accent)}">${renderDarsFolderIconSvg()}</span>`
+                            : renderDarsFolderIconSvg()}
+                    </div>
                 <div class="min-w-0 flex-1">
                     <h1 class="wuas-dars-hero-title">${escapeHtml(activeFolder.title)}</h1>
                     ${activeFolder.description ? `<p class="wuas-dars-hero-desc">${escapeHtml(activeFolder.description)}</p>` : ""}
@@ -2913,12 +2914,13 @@ function renderDarsesLibrary(container) {
                 ? (countByFolder.get(folder.id) ?? 0)
                 : (countByFolder.get(folder.id) || folder.classCount || 0);
             const accent = /^#[0-9a-f]{3,8}$/i.test(folder.accentColor || "") ? folder.accentColor : "#0B6E8A";
+            const hasCover = Boolean(folder.coverUrl && typeof folder.coverUrl === "string" && folder.coverUrl.trim());
             return `
-            <button type="button" class="wuas-dars-folder-card" data-open-dars-folder="${escapeHtml(folder.slug || folder.id)}" aria-label="${escapeHtml(folder.title)} തുറക്കുക">
-                <div class="wuas-dars-folder-visual" style="background:${escapeHtml(accent)}">
-                    ${folder.coverUrl
+            <button type="button" class="wuas-dars-folder-card" style="border-left-color:${escapeHtml(accent)};--wuas-card-accent:${escapeHtml(accent)};" data-open-dars-folder="${escapeHtml(folder.slug || folder.id)}" aria-label="${escapeHtml(folder.title)} തുറക്കുക">
+                <div class="wuas-dars-folder-visual"${hasCover ? "" : ` style="background:${escapeHtml(accent)}"`}>
+                    ${hasCover
                         ? `<img src="${escapeHtml(folder.coverUrl)}" alt="${escapeHtml(folder.title)}" class="wuas-dars-folder-cover" loading="lazy" decoding="async" referrerpolicy="no-referrer">
-                           <span class="wuas-dars-folder-fallback hidden" data-dars-folder-fallback>${renderDarsFolderIconSvg()}</span>`
+                           <span class="wuas-dars-folder-fallback hidden" data-dars-folder-fallback style="background:${escapeHtml(accent)}">${renderDarsFolderIconSvg()}</span>`
                         : renderDarsFolderIconSvg()}
                 </div>
                 <div class="wuas-dars-folder-info">
