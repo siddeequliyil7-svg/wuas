@@ -291,7 +291,18 @@ export function createUploadImageHandler({
                 token: blobToken
             });
 
-            const publicUrl = String(blobResult?.url || "").trim();
+            // Normalize the returned URL field (url || downloadUrl || blob?.url)
+            const publicUrl = String(
+                blobResult?.url ||
+                blobResult?.downloadUrl ||
+                blobResult?.downloadURL ||
+                blobResult?.blob?.url ||
+                blobResult?.blob?.downloadUrl ||
+                blobResult?.data?.url ||
+                blobResult?.data?.downloadUrl ||
+                ""
+            ).trim();
+
             if (!/^https:\/\//i.test(publicUrl)) {
                 throw new Error("Vercel Blob upload did not return a public HTTPS URL.");
             }
@@ -299,21 +310,23 @@ export function createUploadImageHandler({
             return res.status(200).json({
                 success: true,
                 url: publicUrl,
+                downloadUrl: String(blobResult?.downloadUrl || blobResult?.downloadURL || publicUrl).trim(),
                 pathname: blobResult?.pathname || blobPath,
                 contentType: finalContentType,
-                size: buffer.length
+                size: buffer.length,
+                blob: blobResult
             });
         } catch (err) {
-            const status = Number(err?.status) || 500;
-            if (status >= 500) {
-                console.error("[UploadImage] Server upload error:", err?.message || err);
-                return res.status(status).json({
-                    error: isAdminCaller
-                        ? (err?.message || "Image upload failed on server.")
-                        : "Image upload service error."
-                });
-            }
-            return res.status(status).json({ error: err?.message || "Image upload rejected." });
+            const status = Number(err?.status || err?.statusCode || err?.status_) || 500;
+            const rawMessage = String(err?.message || err?.error || err || "").trim();
+            const message = rawMessage || (status >= 500 ? "Image upload failed on server." : "Image upload rejected.");
+            console.error("[UploadImage] Server upload error:", status, message);
+            return res.status(status).json({
+                error: message,
+                message: message,
+                code: err?.code || "blob/upload-failed",
+                status: status
+            });
         }
     };
 }

@@ -292,7 +292,28 @@ export async function uploadImageViaServerApi({
         }
 
         if (!response.ok) {
-            const errMessage = parsed?.error || parsed?.message || `Image upload failed (HTTP ${response.status}).`;
+            let errMessage = "";
+            if (parsed) {
+                if (typeof parsed.error === "string" && parsed.error.trim()) {
+                    errMessage = parsed.error.trim();
+                } else if (typeof parsed.error === "object" && parsed.error) {
+                    errMessage = parsed.error.message || parsed.error.error || parsed.error.description || "";
+                }
+                if (!errMessage && typeof parsed.message === "string" && parsed.message.trim()) {
+                    errMessage = parsed.message.trim();
+                }
+                if (!errMessage && typeof parsed.details === "string" && parsed.details.trim()) {
+                    errMessage = parsed.details.trim();
+                }
+            }
+            if (!errMessage && rawText && typeof rawText === "string") {
+                const clean = rawText.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+                if (clean) errMessage = clean.slice(0, 300);
+            }
+            if (!errMessage) {
+                errMessage = `Image upload failed (HTTP ${response.status}).`;
+            }
+
             throw createBlobUploadError(
                 errMessage,
                 mapHttpStatusToUploadCode(response.status),
@@ -301,7 +322,21 @@ export async function uploadImageViaServerApi({
             );
         }
 
-        const publicUrl = String(parsed?.url || "").trim();
+        // Normalize returned URL field: data.url || data.downloadUrl || data.blob?.url
+        const data = parsed;
+        const publicUrl = String(
+            data?.url ||
+            data?.downloadUrl ||
+            data?.downloadURL ||
+            data?.blob?.url ||
+            data?.blob?.downloadUrl ||
+            data?.data?.url ||
+            data?.data?.downloadUrl ||
+            data?.data?.downloadURL ||
+            (typeof data === "string" ? data : "") ||
+            ""
+        ).trim();
+
         if (!/^https:\/\//i.test(publicUrl)) {
             throw createBlobUploadError(
                 "Upload endpoint did not return a valid public HTTPS image URL.",

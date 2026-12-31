@@ -453,11 +453,27 @@ export async function initDarsAdmin(root) {
                 idToken,
                 contentType: "image/jpeg"
             });
-            if (!res?.url) throw new Error("Upload did not return a URL.");
-            folderCoverInput.value = res.url;
+            const uploadedUrl = (typeof res === "string" && res.trim())
+                ? res.trim()
+                : String(
+                    res?.url ||
+                    res?.downloadUrl ||
+                    res?.downloadURL ||
+                    res?.blob?.url ||
+                    res?.blob?.downloadUrl ||
+                    res?.data?.url ||
+                    res?.data?.downloadUrl ||
+                    res ||
+                    ""
+                ).trim();
+            if (!uploadedUrl || !/^https?:\/\//i.test(uploadedUrl)) {
+                throw new Error("Upload did not return a valid URL.");
+            }
+            folderCoverInput.value = uploadedUrl;
             showStatus("Cover image uploaded to Vercel Blob.", "success");
         } catch (err) {
-            showStatus(err?.message || "Cover upload failed.", "error");
+            const errorMsg = String(err?.message || err?.error || err || "Cover upload failed.").trim();
+            showStatus(errorMsg, "error");
         } finally {
             coverUploadLabel.textContent = "Upload Image";
             folderCoverFile.value = "";

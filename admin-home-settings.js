@@ -426,10 +426,27 @@ export async function initHomeSettingsAdmin(root) {
                 idToken,
                 contentType: "image/jpeg"
             });
-            imageInputEl.value = typeof uploadedUrl === "string" ? uploadedUrl : (uploadedUrl?.downloadURL || uploadedUrl?.url || "");
+            const resolvedUrl = (typeof uploadedUrl === "string" && uploadedUrl.trim())
+                ? uploadedUrl.trim()
+                : String(
+                    uploadedUrl?.url ||
+                    uploadedUrl?.downloadUrl ||
+                    uploadedUrl?.downloadURL ||
+                    uploadedUrl?.blob?.url ||
+                    uploadedUrl?.blob?.downloadUrl ||
+                    uploadedUrl?.data?.url ||
+                    uploadedUrl?.data?.downloadUrl ||
+                    uploadedUrl ||
+                    ""
+                ).trim();
+            if (!resolvedUrl || !/^https?:\/\//i.test(resolvedUrl)) {
+                throw new Error("Upload did not return a valid URL.");
+            }
+            imageInputEl.value = resolvedUrl;
             showStatus(updatesStatusEl, "Image uploaded.");
         } catch (err) {
-            showStatus(updatesStatusEl, err?.message || "Image upload failed.", true);
+            const errorMsg = String(err?.message || err?.error || err || "Image upload failed.").trim();
+            showStatus(updatesStatusEl, errorMsg, true);
         } finally {
             uploadLabelEl.textContent = "Upload Image";
             imageFileEl.value = "";

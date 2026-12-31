@@ -500,11 +500,57 @@ console.log("==================================================");
                 idToken: "tok",
                 fetchFn: async () => new Response(JSON.stringify({ error: `HTTP ${status} failure` }), { status })
             }),
-            err => err?.code === expectedCode && err?.status === status
+            err => err?.code === expectedCode && err?.status === status && err?.message === `HTTP ${status} failure`
         );
     }
     assert.match(getAdminWriteErrorMessage({ code: "blob/payload-too-large" }, "Book save"), /4 MB/);
     assert.match(getAdminWriteErrorMessage({ code: "blob/not-configured" }, "Book save"), /BLOB_READ_WRITE_TOKEN/);
+
+    // 4b-ii. Normalizes data.downloadUrl, data.blob?.url, data.data?.url
+    const urlFromDownloadUrl = await uploadImageViaServerApi({
+        file: blob,
+        path: "darses/test-1",
+        idToken: "tok",
+        fetchFn: async () => new Response(JSON.stringify({
+            downloadUrl: "https://store_pkmir.public.blob.vercel-storage.com/darses/download-test.jpg"
+        }), { status: 200, headers: { "Content-Type": "application/json" } })
+    });
+    assert.equal(urlFromDownloadUrl, "https://store_pkmir.public.blob.vercel-storage.com/darses/download-test.jpg");
+
+    const urlFromBlobUrl = await uploadImageViaServerApi({
+        file: blob,
+        path: "darses/test-2",
+        idToken: "tok",
+        fetchFn: async () => new Response(JSON.stringify({
+            blob: { url: "https://store_pkmir.public.blob.vercel-storage.com/darses/blob-url-test.jpg" }
+        }), { status: 200, headers: { "Content-Type": "application/json" } })
+    });
+    assert.equal(urlFromBlobUrl, "https://store_pkmir.public.blob.vercel-storage.com/darses/blob-url-test.jpg");
+
+    // 4b-iii. Surfaces real HTTP/JSON error message on failure
+    await assert.rejects(
+        () => uploadImageViaServerApi({
+            file: blob,
+            path: "darses/test-err",
+            idToken: "tok",
+            fetchFn: async () => new Response(JSON.stringify({
+                error: "Vercel Blob: BlobAccessError: Access denied, please provide a valid token"
+            }), { status: 403, headers: { "Content-Type": "application/json" } })
+        }),
+        err => err?.message === "Vercel Blob: BlobAccessError: Access denied, please provide a valid token"
+    );
+
+    await assert.rejects(
+        () => uploadImageViaServerApi({
+            file: blob,
+            path: "darses/test-err-nested",
+            idToken: "tok",
+            fetchFn: async () => new Response(JSON.stringify({
+                error: { message: "Detailed nested blob failure message" }
+            }), { status: 500, headers: { "Content-Type": "application/json" } })
+        }),
+        err => err?.message === "Detailed nested blob failure message"
+    );
 
     // 4c. Simulated end-to-end Book save + Article save persisting Vercel Blob URLs & updatedAt, clearing base64
     const handler = createUploadImageHandler({
