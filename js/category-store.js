@@ -16,8 +16,8 @@ const STANDARD_CATEGORY_NAMES = {
     history: "History",
     study: "Study",
     story: "Stories",
-    "islamic-scholars": "ISLAMIC SCHOLARS",
-    "kerala-islamic-scholars": "KERALA ISLAMIC SCHOLARS"
+    "islamic-scholars": "Islamic Scholars",
+    "kerala-islamic-scholars": "Kerala Islamic Scholars"
 };
 let categoriesPromise = null;
 

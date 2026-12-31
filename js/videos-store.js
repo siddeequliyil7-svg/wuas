@@ -25,6 +25,28 @@ const VIDEOS_CACHE_TTL_MS = 3 * 60 * 1000;
 
 let inFlightVideos = null;
 
+function toTimestampMs(val) {
+    if (!val) return 0;
+    if (typeof val === "number" && Number.isFinite(val)) return val;
+    if (typeof val?.toMillis === "function") {
+        const ms = val.toMillis();
+        return Number.isFinite(ms) ? ms : 0;
+    }
+    if (typeof val?.seconds === "number" && Number.isFinite(val.seconds)) {
+        return val.seconds * 1000;
+    }
+    const parsed = Date.parse(String(val));
+    return Number.isFinite(parsed) ? parsed : 0;
+}
+
+function getEffectiveSortOrder(item) {
+    if (!item || item.sortOrderSet === false) return Number.POSITIVE_INFINITY;
+    const raw = item.order;
+    if (raw === undefined || raw === null || raw === "") return Number.POSITIVE_INFINITY;
+    const num = Number(raw);
+    return Number.isFinite(num) ? num : Number.POSITIVE_INFINITY;
+}
+
 export function normalizeVideoItem(rawDoc, docId = "") {
     if (!rawDoc || typeof rawDoc !== "object") return null;
     const id = String(docId || rawDoc.id || "").trim();
@@ -43,7 +65,8 @@ export function normalizeVideoItem(rawDoc, docId = "") {
         : (videoId ? `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg` : "");
 
     const status = rawDoc.status === "draft" ? "draft" : "published";
-    const orderNum = Number(rawDoc.order);
+    const hasExplicitOrder = rawDoc.order !== undefined && rawDoc.order !== null && rawDoc.order !== "" && Number.isFinite(Number(rawDoc.order));
+    const orderNum = hasExplicitOrder ? Number(rawDoc.order) : 0;
 
     return {
         id,
@@ -55,7 +78,8 @@ export function normalizeVideoItem(rawDoc, docId = "") {
         duration: stripHtmlAndControl(rawDoc.duration || "", MAX_MEDIA_DURATION_LEN, ""),
         thumbnailUrl,
         status,
-        order: Number.isFinite(orderNum) ? orderNum : 0,
+        order: orderNum,
+        sortOrderSet: hasExplicitOrder,
         createdAt: rawDoc.createdAt || null,
         updatedAt: rawDoc.updatedAt || null
     };
@@ -63,11 +87,12 @@ export function normalizeVideoItem(rawDoc, docId = "") {
 
 export function sortVideoItems(items = []) {
     return [...items].sort((a, b) => {
-        const orderDiff = (Number(a.order) || 0) - (Number(b.order) || 0);
-        if (orderDiff !== 0) return orderDiff;
-        const aTime = Date.parse(String(a.createdAt || "")) || 0;
-        const bTime = Date.parse(String(b.createdAt || "")) || 0;
-        if (bTime !== aTime) return bTime - aTime;
+        const aOrder = getEffectiveSortOrder(a);
+        const bOrder = getEffectiveSortOrder(b);
+        if (aOrder !== bOrder) return aOrder - bOrder;
+        const aTime = toTimestampMs(a.createdAt);
+        const bTime = toTimestampMs(b.createdAt);
+        if (aTime !== bTime && aTime > 0 && bTime > 0) return aTime - bTime;
         return String(a.title || "").localeCompare(String(b.title || ""), undefined, { sensitivity: "base" });
     });
 }

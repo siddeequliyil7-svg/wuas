@@ -70,7 +70,7 @@ export async function initCategoryAdmin(root) {
         <section class="category-admin-panel">
             <header>
                 <h2>Category Management</h2>
-                <p>Create, reorder, hide, or remove categories. Category slugs stay fixed after creation.</p>
+                <p>Create, reorder, hide, or remove categories. Use clean English names (e.g. Study, Islamic Scholars) so filter pills stay consistent across Articles, Books, Videos, and Darses. Slugs stay fixed after creation.</p>
             </header>
             <form id="category-admin-form" class="category-admin-form" novalidate>
                 <input type="hidden" name="editingSlug">

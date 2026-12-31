@@ -67,8 +67,8 @@ export async function initDarsAdmin(root) {
                         <svg class="w-6 h-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 2 8l10 5 10-5-10-5Z"/><path d="M6 10.5V16c0 1.8 2.7 3 6 3s6-1.2 6-3v-5.5"/></svg>
                     </div>
                     <div>
-                        <h2 class="text-xl font-black text-[#0F172A] dark:text-white">ദർസുകൾ (Darses Manager)</h2>
-                        <p class="text-xs text-slate-500 dark:text-slate-400">Manage Dars categories and ordered YouTube / Telegram classes.</p>
+                        <h2 class="text-xl font-black text-[#0F172A] dark:text-white">Darses Manager</h2>
+                        <p class="text-xs text-slate-500 dark:text-slate-400">Manage Dars cover frames (via Vercel Blob) and manually ordered classes/links (1, 2, 3…).</p>
                     </div>
                 </div>
                 <div class="flex items-center gap-2 text-xs font-bold">
@@ -79,8 +79,8 @@ export async function initDarsAdmin(root) {
             </header>
 
             <div class="inline-flex p-1 rounded-2xl bg-slate-100 dark:bg-white/5 border border-slate-200 dark:border-white/10 gap-1">
-                <button type="button" data-dars-subtab="folders" class="min-h-[44px] px-4 rounded-xl text-xs font-bold transition cursor-pointer bg-white text-[#0F172A] shadow-sm">Categories (Folders)</button>
-                <button type="button" data-dars-subtab="classes" class="min-h-[44px] px-4 rounded-xl text-xs font-bold transition cursor-pointer text-slate-600 hover:text-[#0F172A]">Classes</button>
+                <button type="button" data-dars-subtab="folders" class="min-h-[44px] px-4 rounded-xl text-xs font-bold transition cursor-pointer bg-white text-[#0F172A] shadow-sm">Categories (Cover Frames)</button>
+                <button type="button" data-dars-subtab="classes" class="min-h-[44px] px-4 rounded-xl text-xs font-bold transition cursor-pointer text-slate-600 hover:text-[#0F172A]">Classes &amp; Links</button>
             </div>
 
             <div id="dars-admin-status" class="hidden rounded-2xl px-4 py-3 text-xs font-bold" role="status" aria-live="polite"></div>
@@ -101,39 +101,58 @@ export async function initDarsAdmin(root) {
                         </select>
                     </div>
 
-                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                        <label class="block space-y-1 text-xs font-bold text-slate-700 dark:text-slate-300">
-                            <span>Title *</span>
-                            <input type="text" id="dars-folder-title" maxlength="${MAX_MEDIA_TITLE_LEN}" required placeholder="e.g. ഖുലാസ, തസ്കിയ, തഫ്സീർ" class="w-full min-h-[44px] px-3.5 rounded-xl border border-slate-300 bg-white dark:bg-[#0F172A] text-sm font-semibold text-[#0F172A] dark:text-white outline-none focus:border-[#0B6E8A]">
-                        </label>
-                        <label class="block space-y-1 text-xs font-bold text-slate-700 dark:text-slate-300">
-                            <span>Slug (Optional)</span>
-                            <input type="text" id="dars-folder-slug" maxlength="120" placeholder="auto-generated from title" class="w-full min-h-[44px] px-3.5 rounded-xl border border-slate-300 bg-white dark:bg-[#0F172A] text-xs font-mono text-[#0F172A] dark:text-white outline-none focus:border-[#0B6E8A]">
-                        </label>
-                    </div>
-
-                    <label class="block space-y-1 text-xs font-bold text-slate-700 dark:text-slate-300">
-                        <span>Short Description</span>
-                        <textarea id="dars-folder-desc" rows="2" maxlength="${MAX_MEDIA_DESC_LEN}" placeholder="Brief summary of this series..." class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white dark:bg-[#0F172A] text-sm font-normal text-[#0F172A] dark:text-white outline-none focus:border-[#0B6E8A]"></textarea>
-                    </label>
-
-                    <div class="grid grid-cols-1 sm:grid-cols-3 gap-4 items-end">
-                        <label class="block space-y-1 text-xs font-bold text-slate-700 dark:text-slate-300 sm:col-span-2">
-                            <span>Cover Image (Upload via Vercel Blob or HTTPS URL)</span>
-                            <div class="flex flex-col sm:flex-row gap-2">
-                                <input type="url" id="dars-folder-cover" placeholder="https://..." class="flex-1 min-h-[44px] px-3.5 rounded-xl border border-slate-300 bg-white dark:bg-[#0F172A] text-xs font-medium text-[#0F172A] dark:text-white outline-none focus:border-[#0B6E8A]">
-                                <label class="min-h-[44px] px-4 rounded-xl bg-white dark:bg-white/10 border border-slate-300 text-xs font-bold text-[#0B6E8A] inline-flex items-center justify-center cursor-pointer shrink-0 hover:border-[#0B6E8A]">
-                                    <span id="dars-cover-upload-label">Upload Image</span>
-                                    <input type="file" id="dars-folder-cover-file" accept="image/jpeg,image/png,image/webp,image/gif" class="hidden">
+                    <div class="grid grid-cols-1 lg:grid-cols-[1fr_170px] gap-5 items-start">
+                        <div class="space-y-4">
+                            <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                                <label class="block space-y-1 text-xs font-bold text-slate-700 dark:text-slate-300 sm:col-span-2">
+                                    <span>Title *</span>
+                                    <input type="text" id="dars-folder-title" maxlength="${MAX_MEDIA_TITLE_LEN}" required placeholder="e.g. ഖുലാസ, തസ്കിയ, തഫ്സീർ" class="w-full min-h-[44px] px-3.5 rounded-xl border border-slate-300 bg-white dark:bg-[#0F172A] text-sm font-semibold text-[#0F172A] dark:text-white outline-none focus:border-[#0B6E8A]">
+                                </label>
+                                <label class="block space-y-1 text-xs font-bold text-slate-700 dark:text-slate-300">
+                                    <span>Order (1 = first)</span>
+                                    <input type="number" id="dars-folder-order" min="0" step="1" placeholder="1" class="w-full min-h-[44px] px-3.5 rounded-xl border border-slate-300 bg-white dark:bg-[#0F172A] text-xs font-bold tabular-nums outline-none focus:border-[#0B6E8A]">
                                 </label>
                             </div>
-                        </label>
-                        <label class="block space-y-1 text-xs font-bold text-slate-700 dark:text-slate-300">
-                            <span>Tile Accent Color</span>
-                            <select id="dars-folder-accent" class="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 bg-white dark:bg-[#0F172A] text-xs font-bold">
-                                ${DARS_ACCENT_PRESETS.map(p => `<option value="${escapeHtml(p.hex)}">${escapeHtml(p.label)}</option>`).join("")}
-                            </select>
-                        </label>
+
+                            <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                                <label class="block space-y-1 text-xs font-bold text-slate-700 dark:text-slate-300">
+                                    <span>Slug (Optional)</span>
+                                    <input type="text" id="dars-folder-slug" maxlength="120" placeholder="auto-generated from title" class="w-full min-h-[44px] px-3.5 rounded-xl border border-slate-300 bg-white dark:bg-[#0F172A] text-xs font-mono text-[#0F172A] dark:text-white outline-none focus:border-[#0B6E8A]">
+                                </label>
+                                <label class="block space-y-1 text-xs font-bold text-slate-700 dark:text-slate-300">
+                                    <span>Fallback Tile Color</span>
+                                    <select id="dars-folder-accent" class="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 bg-white dark:bg-[#0F172A] text-xs font-bold">
+                                        ${DARS_ACCENT_PRESETS.map(p => `<option value="${escapeHtml(p.hex)}">${escapeHtml(p.label)}</option>`).join("")}
+                                    </select>
+                                </label>
+                            </div>
+
+                            <label class="block space-y-1 text-xs font-bold text-slate-700 dark:text-slate-300">
+                                <span>Short Description (shown inside Level 2 detail view)</span>
+                                <textarea id="dars-folder-desc" rows="2" maxlength="${MAX_MEDIA_DESC_LEN}" placeholder="Brief summary of this series..." class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white dark:bg-[#0F172A] text-sm font-normal text-[#0F172A] dark:text-white outline-none focus:border-[#0B6E8A]"></textarea>
+                            </label>
+
+                            <label class="block space-y-1 text-xs font-bold text-slate-700 dark:text-slate-300">
+                                <span>Cover Image (Upload via Vercel Blob or HTTPS URL)</span>
+                                <div class="flex flex-col sm:flex-row gap-2">
+                                    <input type="url" id="dars-folder-cover" placeholder="https://..." class="flex-1 min-h-[44px] px-3.5 rounded-xl border border-slate-300 bg-white dark:bg-[#0F172A] text-xs font-medium text-[#0F172A] dark:text-white outline-none focus:border-[#0B6E8A]">
+                                    <label class="min-h-[44px] px-4 rounded-xl bg-white dark:bg-white/10 border border-slate-300 text-xs font-bold text-[#0B6E8A] inline-flex items-center justify-center cursor-pointer shrink-0 hover:border-[#0B6E8A]">
+                                        <span id="dars-cover-upload-label">Upload Image</span>
+                                        <input type="file" id="dars-folder-cover-file" accept="image/jpeg,image/png,image/webp,image/gif" class="hidden">
+                                    </label>
+                                </div>
+                            </label>
+                        </div>
+
+                        <!-- Live Rounded-Square Frame Preview -->
+                        <div class="w-full max-w-[170px] mx-auto lg:mx-0 space-y-2">
+                            <p class="text-[10px] font-bold uppercase tracking-wider text-slate-500 text-center">Card Preview</p>
+                            <div id="dars-folder-preview-box" class="w-full aspect-square rounded-[18px] overflow-hidden shadow-sm border border-slate-200 flex items-center justify-center text-white" style="background:${escapeHtml(DARS_ACCENT_PRESETS[0].hex)}">
+                                <img id="dars-folder-preview-img" src="" alt="Cover preview" class="hidden w-full h-full object-cover" referrerpolicy="no-referrer">
+                                <svg id="dars-folder-preview-placeholder" class="w-10 h-10 opacity-90" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Z"/></svg>
+                            </div>
+                            <p id="dars-folder-preview-title" class="text-xs font-bold text-[#0F172A] dark:text-white text-center leading-snug line-clamp-2">Dars Title</p>
+                        </div>
                     </div>
 
                     <div class="flex flex-wrap items-center gap-3">
@@ -141,6 +160,8 @@ export async function initDarsAdmin(root) {
                         <button type="button" id="dars-folder-reset-btn" class="min-h-[44px] px-4 rounded-xl bg-white border border-slate-300 text-xs font-bold text-slate-700 cursor-pointer">Clear</button>
                     </div>
                 </form>
+
+                <div id="dars-folders-sort-preview" class="hidden rounded-2xl bg-sky-50/70 dark:bg-white/5 border border-sky-200/80 dark:border-white/10 px-4 py-2.5 text-xs text-slate-700 dark:text-slate-200"></div>
 
                 <div id="dars-folders-list" class="space-y-3"></div>
             </section>
@@ -219,6 +240,8 @@ export async function initDarsAdmin(root) {
                     <select id="dars-classes-filter" class="min-h-[44px] px-3 rounded-xl border border-slate-300 bg-white dark:bg-[#0F172A] text-xs font-bold flex-1 sm:flex-none"></select>
                 </div>
 
+                <div id="dars-classes-sort-preview" class="hidden rounded-2xl bg-sky-50/70 dark:bg-white/5 border border-sky-200/80 dark:border-white/10 px-4 py-2.5 text-xs text-slate-700 dark:text-slate-200"></div>
+
                 <div id="dars-classes-list" class="space-y-3"></div>
             </section>
 
@@ -251,6 +274,7 @@ export async function initDarsAdmin(root) {
     const folderEditName = root.querySelector("#dars-folder-edit-name");
     const folderFormHeading = root.querySelector("#dars-folder-form-heading");
     const folderTitleInput = root.querySelector("#dars-folder-title");
+    const folderOrderInput = root.querySelector("#dars-folder-order");
     const folderSlugInput = root.querySelector("#dars-folder-slug");
     const folderDescInput = root.querySelector("#dars-folder-desc");
     const folderCoverInput = root.querySelector("#dars-folder-cover");
@@ -260,6 +284,11 @@ export async function initDarsAdmin(root) {
     const folderStatusSelect = root.querySelector("#dars-folder-status");
     const folderSaveBtn = root.querySelector("#dars-folder-save-btn");
     const foldersListEl = root.querySelector("#dars-folders-list");
+    const foldersSortPreviewEl = root.querySelector("#dars-folders-sort-preview");
+    const folderPreviewBox = root.querySelector("#dars-folder-preview-box");
+    const folderPreviewImg = root.querySelector("#dars-folder-preview-img");
+    const folderPreviewPlaceholder = root.querySelector("#dars-folder-preview-placeholder");
+    const folderPreviewTitle = root.querySelector("#dars-folder-preview-title");
 
     const classForm = root.querySelector("#dars-class-form");
     const classEditBanner = root.querySelector("#dars-class-edit-banner");
@@ -274,6 +303,7 @@ export async function initDarsAdmin(root) {
     const classDetectedType = root.querySelector("#dars-class-detected-type");
     const classSaveBtn = root.querySelector("#dars-class-save-btn");
     const classesFilterSelect = root.querySelector("#dars-classes-filter");
+    const classesSortPreviewEl = root.querySelector("#dars-classes-sort-preview");
     const classesListEl = root.querySelector("#dars-classes-list");
     const bulkCategorySelect = root.querySelector("#dars-bulk-category");
     const bulkStatusSelect = root.querySelector("#dars-bulk-status");
@@ -361,14 +391,49 @@ export async function initDarsAdmin(root) {
         btn.addEventListener("click", () => switchSubTab(btn.dataset.darsSubtab));
     });
 
+    function updateFolderFramePreview() {
+        const title = folderTitleInput.value.trim() || "Dars Title";
+        const cover = sanitizeHttpsUrl(folderCoverInput.value.trim());
+        const accent = sanitizeColor(folderAccentSelect.value, DARS_ACCENT_PRESETS[0].hex);
+        folderPreviewTitle.textContent = title;
+        folderPreviewBox.style.background = accent;
+        if (cover) {
+            folderPreviewImg.src = cover;
+            folderPreviewImg.classList.remove("hidden");
+            folderPreviewPlaceholder.classList.add("hidden");
+        } else {
+            folderPreviewImg.src = "";
+            folderPreviewImg.classList.add("hidden");
+            folderPreviewPlaceholder.classList.remove("hidden");
+        }
+    }
+
+    function renderSortPreview(el, sortedItems, label) {
+        if (!el) return;
+        if (!Array.isArray(sortedItems) || sortedItems.length === 0) {
+            el.classList.add("hidden");
+            el.innerHTML = "";
+            return;
+        }
+        const preview = sortedItems.slice(0, 8).map((item, idx) => {
+            const ord = item.sortOrderSet && Number(item.order) > 0 ? Number(item.order) : (idx + 1);
+            return `<span class="inline-flex items-center gap-1 font-semibold"><span class="text-[#0B6E8A] tabular-nums">${ord}.</span><span>${escapeHtml(item.title)}</span></span>`;
+        }).join(`<span class="text-slate-400 mx-1">→</span>`);
+        const extra = sortedItems.length > 8 ? ` <span class="text-slate-500 font-medium">+${sortedItems.length - 8} more</span>` : "";
+        el.innerHTML = `<span class="font-bold text-slate-500 uppercase tracking-wider text-[10px] mr-2">${escapeHtml(label)}:</span>${preview}${extra}`;
+        el.classList.remove("hidden");
+    }
+
     function resetFolderForm() {
         editingFolderId = "";
         folderForm.reset();
+        folderOrderInput.value = String(folders.length + 1);
         folderStatusSelect.value = "published";
         folderAccentSelect.value = DARS_ACCENT_PRESETS[0].hex;
         folderEditBanner.classList.add("hidden");
         folderFormHeading.textContent = "New Category";
         folderSaveBtn.textContent = "Save Category";
+        updateFolderFramePreview();
     }
 
     function resetClassForm() {
@@ -470,6 +535,7 @@ export async function initDarsAdmin(root) {
                 throw new Error("Upload did not return a valid URL.");
             }
             folderCoverInput.value = uploadedUrl;
+            updateFolderFramePreview();
             showStatus("Cover image uploaded to Vercel Blob.", "success");
         } catch (err) {
             const errorMsg = String(err?.message || err?.error || err || "Cover upload failed.").trim();
@@ -497,6 +563,8 @@ export async function initDarsAdmin(root) {
     });
 
     function renderFoldersList() {
+        folders = sortDarsFolders(folders);
+        renderSortPreview(foldersSortPreviewEl, folders, "Public order");
         if (folders.length === 0) {
             foldersListEl.innerHTML = `<div class="p-8 text-center rounded-2xl border border-dashed border-slate-300 text-xs text-slate-500">No categories yet. Create your first Dars series above.</div>`;
             return;
@@ -506,6 +574,7 @@ export async function initDarsAdmin(root) {
             const count = countClassesForFolder(f.id);
             const isPub = f.status === "published";
             const accent = sanitizeColor(f.accentColor, "#0B6E8A");
+            const orderVal = Number.isFinite(Number(f.order)) && Number(f.order) > 0 ? Number(f.order) : (idx + 1);
             const previewUrl = `index.html#darses/${encodeURIComponent(f.slug || f.id)}`;
             return `
             <div class="flex flex-col sm:flex-row gap-3 p-4 rounded-2xl bg-white dark:bg-[#0F172A] border border-slate-200 dark:border-white/10 items-stretch sm:items-center">
@@ -516,13 +585,19 @@ export async function initDarsAdmin(root) {
                 </div>
                 <div class="min-w-0 flex-1 space-y-1">
                     <div class="flex items-center gap-2 flex-wrap">
+                        <span class="px-2 py-0.5 rounded-md bg-slate-100 text-slate-800 text-[10px] font-bold tabular-nums">Order #${orderVal}</span>
                         <span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${isPub ? "bg-emerald-100 text-emerald-800" : "bg-amber-100 text-amber-800"}">${isPub ? "Published" : "Draft"}</span>
-                        <span class="text-[11px] font-bold text-[#0B6E8A] tabular-nums">${count} class${count === 1 ? "" : "es"}</span>
+                        <span class="text-[11px] font-bold text-[#0B6E8A] tabular-nums">${count} part${count === 1 ? "" : "s"}</span>
                     </div>
                     <h4 class="text-sm font-bold text-[#0F172A] dark:text-white truncate">${escapeHtml(f.title)}</h4>
                     ${f.description ? `<p class="text-xs text-slate-500 truncate">${escapeHtml(f.description)}</p>` : ""}
                 </div>
                 <div class="flex flex-wrap items-center gap-1.5 shrink-0">
+                    <label class="inline-flex items-center gap-1 text-[10px] font-bold text-slate-500">
+                        <span class="sr-only">Order number</span>
+                        <input type="number" min="0" step="1" data-f-order-input="${escapeHtml(f.id)}" value="${orderVal}" class="w-16 min-h-[40px] px-2 rounded-xl border border-slate-200 bg-slate-50 text-xs font-bold tabular-nums text-center">
+                        <button type="button" data-f-order-save="${escapeHtml(f.id)}" class="min-h-[40px] px-2.5 rounded-xl border border-slate-200 bg-white text-[11px] font-bold text-[#0B6E8A] cursor-pointer">Set</button>
+                    </label>
                     <button type="button" data-f-move="up" data-f-id="${escapeHtml(f.id)}" ${idx === 0 ? "disabled" : ""} aria-label="Move up" class="w-11 h-11 rounded-xl border border-slate-200 bg-slate-50 disabled:opacity-40 cursor-pointer font-bold">↑</button>
                     <button type="button" data-f-move="down" data-f-id="${escapeHtml(f.id)}" ${idx === folders.length - 1 ? "disabled" : ""} aria-label="Move down" class="w-11 h-11 rounded-xl border border-slate-200 bg-slate-50 disabled:opacity-40 cursor-pointer font-bold">↓</button>
                     <a href="${escapeHtml(previewUrl)}" target="_blank" rel="noopener noreferrer" class="min-h-[44px] px-3 rounded-xl border border-slate-200 text-xs font-bold text-slate-700 inline-flex items-center">Preview</a>
@@ -533,6 +608,30 @@ export async function initDarsAdmin(root) {
                 </div>
             </div>`;
         }).join("");
+
+        foldersListEl.querySelectorAll("[data-f-order-save]").forEach((btn) => {
+            btn.addEventListener("click", async () => {
+                const f = folders.find((it) => it.id === btn.dataset.fOrderSave);
+                const input = foldersListEl.querySelector(`[data-f-order-input="${CSS.escape(btn.dataset.fOrderSave)}"]`);
+                if (!f || !input) return;
+                const nextOrder = Math.max(0, Math.round(Number(input.value) || 0));
+                try {
+                    await updateDoc(doc(db, DARS_CATEGORIES_COLLECTION, f.id), {
+                        order: nextOrder,
+                        updatedAt: serverTimestamp()
+                    });
+                    f.order = nextOrder;
+                    f.sortOrderSet = true;
+                    folders = sortDarsFolders(folders);
+                    clearDarsCache();
+                    updateBadgesAndSelects();
+                    renderFoldersList();
+                    showStatus(`Order for "${f.title}" set to #${nextOrder}.`, "success");
+                } catch (err) {
+                    showStatus(getAdminWriteErrorMessage(err, "Failed to update category order."), "error");
+                }
+            });
+        });
 
         foldersListEl.querySelectorAll("[data-f-move]").forEach((btn) => {
             btn.addEventListener("click", async () => {
@@ -598,11 +697,13 @@ export async function initDarsAdmin(root) {
                 if (!f) return;
                 editingFolderId = f.id;
                 folderTitleInput.value = f.title;
+                folderOrderInput.value = String(Number.isFinite(Number(f.order)) && Number(f.order) > 0 ? Number(f.order) : 1);
                 folderSlugInput.value = f.slug || "";
                 folderDescInput.value = f.description || "";
                 folderCoverInput.value = f.coverUrl || "";
                 folderAccentSelect.value = f.accentColor || DARS_ACCENT_PRESETS[0].hex;
                 folderStatusSelect.value = f.status === "draft" ? "draft" : "published";
+                updateFolderFramePreview();
                 folderEditName.textContent = f.title;
                 folderEditBanner.classList.remove("hidden");
                 folderFormHeading.textContent = "Edit Category";
@@ -624,6 +725,12 @@ export async function initDarsAdmin(root) {
             ? sortDarsClasses(classes)
             : sortDarsClasses(classes.filter((c) => c.categoryId === activeClassFolderFilter));
 
+        renderSortPreview(
+            classesSortPreviewEl,
+            list,
+            activeClassFolderFilter === "ALL" ? "Sort order" : "Public part order"
+        );
+
         if (list.length === 0) {
             classesListEl.innerHTML = `<div class="p-8 text-center rounded-2xl border border-dashed border-slate-300 text-xs text-slate-500">No classes found in this category yet.</div>`;
             return;
@@ -634,13 +741,14 @@ export async function initDarsAdmin(root) {
         classesListEl.innerHTML = list.map((c, idx) => {
             const isPub = c.status === "published";
             const catTitle = folderMap.get(c.categoryId) || "Unknown";
+            const orderVal = Number.isFinite(Number(c.order)) && Number(c.order) > 0 ? Number(c.order) : (idx + 1);
             const otherFolders = folders.filter((f) => f.id !== c.categoryId);
             return `
             <div class="flex flex-col gap-3 p-4 rounded-2xl bg-white dark:bg-[#0F172A] border border-slate-200 dark:border-white/10">
                 <div class="flex flex-col sm:flex-row gap-3 items-stretch sm:items-center justify-between">
                     <div class="min-w-0 flex-1 space-y-1">
                         <div class="flex items-center gap-2 flex-wrap">
-                            <span class="px-2 py-0.5 rounded-md bg-slate-100 text-slate-800 text-[10px] font-bold tabular-nums">#${idx + 1}</span>
+                            <span class="px-2 py-0.5 rounded-md bg-slate-100 text-slate-800 text-[10px] font-bold tabular-nums">Order #${orderVal}</span>
                             <span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${isPub ? "bg-emerald-100 text-emerald-800" : "bg-amber-100 text-amber-800"}">${isPub ? "Published" : "Draft"}</span>
                             <span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${c.linkType === "youtube" ? "bg-red-100 text-red-700" : (c.linkType === "telegram" ? "bg-sky-100 text-sky-700" : "bg-slate-100 text-slate-700")}">${escapeHtml((c.linkType || "link").toUpperCase())}</span>
                             <span class="text-[11px] font-semibold text-slate-500">${escapeHtml(catTitle)}</span>
@@ -649,6 +757,11 @@ export async function initDarsAdmin(root) {
                         ${c.description ? `<p class="text-xs text-slate-500 truncate">${escapeHtml(c.description)}</p>` : ""}
                     </div>
                     <div class="flex flex-wrap items-center gap-1.5 shrink-0">
+                        <label class="inline-flex items-center gap-1 text-[10px] font-bold text-slate-500">
+                            <span class="sr-only">Order number</span>
+                            <input type="number" min="0" step="1" data-c-order-input="${escapeHtml(c.id)}" value="${orderVal}" class="w-16 min-h-[40px] px-2 rounded-xl border border-slate-200 bg-slate-50 text-xs font-bold tabular-nums text-center">
+                            <button type="button" data-c-order-save="${escapeHtml(c.id)}" class="min-h-[40px] px-2.5 rounded-xl border border-slate-200 bg-white text-[11px] font-bold text-[#0B6E8A] cursor-pointer">Set</button>
+                        </label>
                         <button type="button" data-c-move="up" data-c-id="${escapeHtml(c.id)}" ${idx === 0 || activeClassFolderFilter === "ALL" ? "disabled" : ""} aria-label="Move up" title="${activeClassFolderFilter === "ALL" ? "Filter by a category to reorder" : "Move up"}" class="w-11 h-11 rounded-xl border border-slate-200 bg-slate-50 disabled:opacity-40 cursor-pointer font-bold">↑</button>
                         <button type="button" data-c-move="down" data-c-id="${escapeHtml(c.id)}" ${idx === list.length - 1 || activeClassFolderFilter === "ALL" ? "disabled" : ""} aria-label="Move down" title="${activeClassFolderFilter === "ALL" ? "Filter by a category to reorder" : "Move down"}" class="w-11 h-11 rounded-xl border border-slate-200 bg-slate-50 disabled:opacity-40 cursor-pointer font-bold">↓</button>
                         <button type="button" data-c-toggle="${escapeHtml(c.id)}" class="min-h-[44px] px-3 rounded-xl border border-slate-200 text-xs font-bold cursor-pointer ${isPub ? "text-amber-700" : "text-emerald-700"}">${isPub ? "Draft" : "Publish"}</button>
@@ -666,6 +779,29 @@ export async function initDarsAdmin(root) {
                 </div>` : ""}
             </div>`;
         }).join("");
+
+        classesListEl.querySelectorAll("[data-c-order-save]").forEach((btn) => {
+            btn.addEventListener("click", async () => {
+                const c = classes.find((it) => it.id === btn.dataset.cOrderSave);
+                const input = classesListEl.querySelector(`[data-c-order-input="${CSS.escape(btn.dataset.cOrderSave)}"]`);
+                if (!c || !input) return;
+                const nextOrder = Math.max(0, Math.round(Number(input.value) || 0));
+                try {
+                    await updateDoc(doc(db, DARS_CLASSES_COLLECTION, c.id), {
+                        order: nextOrder,
+                        updatedAt: serverTimestamp()
+                    });
+                    c.order = nextOrder;
+                    c.sortOrderSet = true;
+                    classes = sortDarsClasses(classes);
+                    clearDarsCache();
+                    renderClassesList();
+                    showStatus(`Order for "${c.title}" set to #${nextOrder}.`, "success");
+                } catch (err) {
+                    showStatus(getAdminWriteErrorMessage(err, "Failed to update class order."), "error");
+                }
+            });
+        });
 
         classesListEl.querySelectorAll("[data-c-move]").forEach((btn) => {
             btn.addEventListener("click", async () => {
@@ -789,6 +925,9 @@ export async function initDarsAdmin(root) {
             updateBadgesAndSelects();
             renderFoldersList();
             renderClassesList();
+            if (!editingFolderId) {
+                folderOrderInput.value = String(folders.length + 1);
+            }
             if (!editingClassId) {
                 const catCount = classCategorySelect.value ? countClassesForFolder(classCategorySelect.value) : 0;
                 classOrderInput.value = String(catCount + 1);
@@ -817,6 +956,9 @@ export async function initDarsAdmin(root) {
         const accentColor = sanitizeColor(folderAccentSelect.value, "#0B6E8A");
         const status = folderStatusSelect.value === "draft" ? "draft" : "published";
 
+        const orderVal = Number(folderOrderInput.value);
+        const order = Number.isFinite(orderVal) && orderVal >= 0 ? Math.round(orderVal) : folders.length + 1;
+
         const payload = {
             title,
             slug,
@@ -824,6 +966,7 @@ export async function initDarsAdmin(root) {
             coverUrl,
             accentColor,
             status,
+            order,
             updatedAt: serverTimestamp()
         };
 
@@ -835,7 +978,6 @@ export async function initDarsAdmin(root) {
             } else {
                 const existingIds = new Set(folders.map((f) => f.id));
                 const newId = buildDarsFolderId(title, existingIds);
-                payload.order = folders.length + 1;
                 payload.classCount = 0;
                 payload.createdAt = serverTimestamp();
                 await setDoc(doc(db, DARS_CATEGORIES_COLLECTION, newId), payload);
@@ -986,6 +1128,9 @@ export async function initDarsAdmin(root) {
         await loadAll();
     });
 
+    folderTitleInput.addEventListener("input", updateFolderFramePreview);
+    folderCoverInput.addEventListener("input", updateFolderFramePreview);
+    folderAccentSelect.addEventListener("change", updateFolderFramePreview);
     root.querySelector("#dars-folder-cancel-edit").addEventListener("click", resetFolderForm);
     root.querySelector("#dars-folder-reset-btn").addEventListener("click", resetFolderForm);
     root.querySelector("#dars-class-cancel-edit").addEventListener("click", resetClassForm);
@@ -995,5 +1140,6 @@ export async function initDarsAdmin(root) {
         renderClassesList();
     });
 
+    updateFolderFramePreview();
     await loadAll();
 }

@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>NUQTHA | Admin Publishing Dashboard</title>
+    <title>WUAS | Admin Dashboard</title>
     <link rel="icon" type="image/svg+xml" href="/favicon.svg">
     <link rel="alternate icon" href="/favicon.ico">
     <!-- Google Fonts Preconnect & Load (Noto Sans Malayalam, Manjari, Plus Jakarta Sans) -->
@@ -47,7 +47,7 @@
                     </svg>
                 </div>
                 <div>
-                    <span class="text-xs font-black tracking-widest uppercase font-english text-[#b4532c] block">NUQTHA Security</span>
+                    <span class="text-xs font-black tracking-widest uppercase font-english text-[#b4532c] block">WUAS Admin</span>
                     <h2 class="text-xl sm:text-2xl font-black text-[#1e1b18] tracking-tight">Admin Sign In</h2>
                     <p class="text-xs text-[#8c7a6b] mt-1">Sign in with an approved, verified Firebase email and password to manage and save content.</p>
                 </div>
@@ -122,7 +122,7 @@
                         <div class="w-8 h-8 rounded-xl bg-blue-600 flex items-center justify-center text-white shadow-md shadow-blue-500/30">
                             <svg class="w-4 h-4" fill="currentColor" viewBox="0 0 24 24"><path d="M19.5 21a3 3 0 003-3v-4.5a3 3 0 00-3-3h-1.5V9a3 3 0 00-3-3h-3.379a3 3 0 01-2.121-.879L8.379 4.043A3 3 0 006.257 3.164H4.5A3 3 0 001.5 6.164V18a3 3 0 003 3h15z"/></svg>
                         </div>
-                        <span class="text-xl font-black uppercase font-english text-white tracking-tight">NUQTHA</span>
+                        <span class="text-xl font-black uppercase font-english text-white tracking-tight">WUAS</span>
                     </a>
                     <span class="hidden sm:inline-block text-[11px] bg-[#b4532c]/25 text-[#f4a261] border border-[#b4532c]/40 px-2.5 py-0.5 rounded-full font-bold uppercase font-english tracking-wide">
                         Admin Portal
@@ -165,16 +165,16 @@
                     <p class="admin-sidebar-group-title">Content</p>
                     <button type="button" class="admin-tab-btn active" data-tab="create">
                         <span class="tab-icon" aria-hidden="true">📁</span>
-                        <span class="truncate">പുതിയ ലേഖനം (Create)</span>
+                        <span class="truncate">Create Article</span>
                     </button>
                     <button type="button" class="admin-tab-btn" data-tab="published">
                         <span class="tab-icon" aria-hidden="true">📑</span>
-                        <span class="truncate">ലേഖനങ്ങൾ (Articles)</span>
+                        <span class="truncate">Articles</span>
                         <span id="tab-published-badge" class="tab-badge">0</span>
                     </button>
                     <button type="button" class="admin-tab-btn" data-tab="book">
                         <span class="tab-icon" aria-hidden="true">📚</span>
-                        <span class="truncate">പുസ്തകങ്ങൾ (Books)</span>
+                        <span class="truncate">Books</span>
                         <span id="tab-book-badge" class="tab-badge">0</span>
                     </button>
                     <button type="button" class="admin-tab-btn" data-tab="categories">
@@ -187,12 +187,12 @@
                     <p class="admin-sidebar-group-title">Media</p>
                     <button type="button" class="admin-tab-btn" data-tab="videos">
                         <span class="tab-icon" aria-hidden="true">🎬</span>
-                        <span class="truncate">വീഡിയോകൾ (Videos)</span>
+                        <span class="truncate">Videos</span>
                         <span id="tab-videos-badge" class="tab-badge">0</span>
                     </button>
                     <button type="button" class="admin-tab-btn" data-tab="darses">
                         <span class="tab-icon" aria-hidden="true">🎓</span>
-                        <span class="truncate">ദർസുകൾ (Darses)</span>
+                        <span class="truncate">Darses</span>
                         <span id="tab-darses-badge" class="tab-badge">0</span>
                     </button>
                 </div>
@@ -205,7 +205,7 @@
                     </button>
                     <button type="button" class="admin-tab-btn" data-tab="authors">
                         <span class="tab-icon" aria-hidden="true">✍️</span>
-                        <span class="truncate">എഴുത്തുകാർ (Authors)</span>
+                        <span class="truncate">Authors</span>
                         <span id="tab-authors-badge" class="tab-badge">0</span>
                     </button>
                     <button type="button" class="admin-tab-btn" data-tab="users">
@@ -228,17 +228,17 @@
         <!-- Welcome Banner -->
         <div class="bg-gradient-to-r from-[#b4532c] via-[#9e431f] to-[#7f2f11] text-white rounded-3xl p-6 md:p-8 shadow-xl flex flex-col md:flex-row items-start md:items-center justify-between gap-4 relative overflow-hidden">
             <div class="space-y-1 relative z-10">
-                <span class="text-xs font-bold uppercase tracking-wider text-amber-200 font-english block">Live Firestore Connected</span>
-                <h1 class="text-2xl md:text-3xl font-extrabold tracking-tight">ലേഖന കൺട്രോൾ പാനൽ (Admin Dashboard)</h1>
-                <p class="text-white/85 text-xs md:text-sm max-w-2xl">പുതിയ ലേഖനം രചിക്കാനും, മീഡിയയും അപ്ഡേറ്റുകളും ക്രമീകരിക്കാനും, പ്രസിദ്ധീകരിച്ചവ നിയന്ത്രിക്കാനും ഇടതുവശത്തെ മെനു ഉപയോഗിക്കുക.</p>
+                <span class="text-xs font-bold uppercase tracking-wider text-amber-200 font-english block">WUAS Publishing Console</span>
+                <h1 class="text-2xl md:text-3xl font-extrabold tracking-tight">Admin Dashboard</h1>
+                <p class="text-white/85 text-xs md:text-sm max-w-2xl">Manage Articles, Books, Videos, Darses, categories, and homepage updates from the sidebar menu.</p>
             </div>
             <div class="flex items-center gap-3 relative z-10 flex-shrink-0 flex-wrap">
-                <button type="button" id="migrate-images-btn" onclick="window.migrateImagesToFirebaseStorage()" class="px-4 py-2 bg-white/20 hover:bg-white/30 text-white text-xs font-bold rounded-full transition font-english flex items-center gap-1.5 shadow-sm cursor-pointer" title="Migrate base64 images to Firebase Storage">
+                <button type="button" id="migrate-images-btn" onclick="window.migrateImagesToFirebaseStorage()" class="px-4 py-2 bg-white/20 hover:bg-white/30 text-white text-xs font-bold rounded-full transition font-english flex items-center gap-1.5 shadow-sm cursor-pointer" title="Migrate inline images to cloud storage">
                     <span>☁️ Migrate Images</span>
                 </button>
                 <div class="flex items-center gap-2 px-4 py-2 bg-emerald-500/25 border border-emerald-400/40 rounded-full text-white text-xs font-semibold font-english">
                     <span class="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse"></span>
-                    <span>Firestore: articles</span>
+                    <span>Live &amp; Synced</span>
                 </div>
             </div>
         </div>
@@ -284,11 +284,11 @@
                     <!-- Header -->
                     <div class="border-b border-[#f0e6d6] pb-4 flex items-center justify-between">
                         <div>
-                            <h2 id="form-heading" class="text-xl font-extrabold text-[#1e1b18]">പുതിയ ലേഖനം രചിക്കുക (New Article)</h2>
-                            <p id="form-subheading" class="text-xs text-[#8c7a6b] mt-0.5">ലേഖനത്തിന്റെ പ്രധാന വിവരങ്ങൾ, ഫോർമാറ്റിംഗ്, കളർ ശൈലി എന്നിവ നൽകുക</p>
+                            <h2 id="form-heading" class="text-xl font-extrabold text-[#1e1b18]">Create Article</h2>
+                            <p id="form-subheading" class="text-xs text-[#8c7a6b] mt-0.5">Add the title, English category pill, content, and optional display settings.</p>
                         </div>
                         <span class="text-xs font-bold font-english text-[#b4532c] bg-[#b4532c]/10 px-3 py-1 rounded-full">
-                            Folder 1 / 4
+                            Articles
                         </span>
                     </div>
 
@@ -302,7 +302,7 @@
                     <div class="form-group" style="margin-bottom: 15px;">
                         <label for="customSlug" style="font-weight: bold; display: block; font-size: 13px; color: #4a3c33; margin-bottom: 6px;">Custom Permalink (URL Path / Slug):</label>
                         <div style="display: flex; align-items: center; background: #fbf7ee; border: 1px solid #ebdccb; border-radius: 8px; padding: 6px 12px;">
-                            <span style="color: #8c7a6b; font-size: 13px; font-family: monospace; white-space: nowrap; user-select: none;">nuqtha.vercel.app/</span>
+                            <span style="color: #8c7a6b; font-size: 13px; font-family: monospace; white-space: nowrap; user-select: none;">wuas-live.vercel.app/</span>
                             <input 
                                 type="text" 
                                 id="customSlug" 
@@ -321,9 +321,10 @@
                                 <option value="">Loading categories…</option>
                             </select>
                             <div class="flex gap-2 mt-2">
-                                <input id="art-custom-category" type="text" maxlength="80" autocomplete="off" placeholder="Custom / New Category..." class="min-w-0 flex-1 text-xs p-2.5 rounded-lg border border-[#ebdccb] focus:outline-none focus:border-[#b4532c] bg-white">
+                                <input id="art-custom-category" type="text" list="admin-category-suggestions" maxlength="80" autocomplete="off" placeholder="Pick or add English pill (e.g. Study)..." class="min-w-0 flex-1 text-xs p-2.5 rounded-lg border border-[#ebdccb] focus:outline-none focus:border-[#b4532c] bg-white">
                                 <button id="art-add-category" type="button" class="shrink-0 px-3 py-2 rounded-lg bg-[#b4532c]/10 text-[#923e1b] border border-[#b4532c]/20 text-xs font-bold hover:bg-[#b4532c]/20">+ Add / Use</button>
                             </div>
+                            <datalist id="admin-category-suggestions"></datalist>
                             <p id="art-category-status" class="min-h-4 mt-1 text-[10px] text-[#8c7a6b]" role="status" aria-live="polite"></p>
                         </div>
                         <div>
@@ -621,18 +622,28 @@
                                 <input type="number" id="art-priority" min="1" max="999" value="10" placeholder="10" class="w-full text-xs font-bold p-3 rounded-xl border border-[#ebdccb] focus:outline-none focus:border-[#b4532c] bg-white text-[#b4532c]">
                             </div>
                         </div>
-                        <p class="text-[10px] text-[#8c7a6b]">പ്രസിദ്ധീകരിച്ച ശേഷവും <b>'ലേഔട്ട് മാനേജർ' (Tab 3)</b> വഴി എല്ലാ ലേഖനങ്ങളുടെയും ലേഔട്ട് തത്സമയം മാറ്റാവുന്നതാണ്.</p>
+                        <div class="pt-2 border-t border-[#ebdccb]/80 flex items-center justify-between gap-3">
+                            <div>
+                                <label for="art-featured-in-topic" class="block text-xs font-bold text-[#1e1b18] font-english">Featured in topic group</label>
+                                <p class="text-[10px] text-[#8c7a6b]">Show as the large lead card in this category group on Articles. If none is selected, the first article in the group is used automatically.</p>
+                            </div>
+                            <label class="relative inline-flex items-center cursor-pointer shrink-0">
+                                <input type="checkbox" id="art-featured-in-topic" class="sr-only peer">
+                                <div class="w-11 h-6 bg-slate-200 peer-focus:outline-none peer-focus:ring-4 peer-focus:ring-amber-300 rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-[#b4532c]"></div>
+                            </label>
+                        </div>
+                        <p class="text-[10px] text-[#8c7a6b]">You can change placement, priority, or featured status anytime by editing this article.</p>
                     </div>
 
                     <!-- Bottom Action Controls on Tab 1 -->
                     <div class="pt-4 border-t border-[#f0e6d6] flex flex-col sm:flex-row items-center justify-between gap-3">
                         <button type="button" data-switch-tab="book" class="w-full sm:w-auto px-5 py-3.5 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-300 font-bold text-xs flex items-center justify-center gap-2 transition">
-                            <span>അടുത്തത്: ബുക്ക്/എഡിഷൻ (Next: Book / Edition)</span>
+                            <span>Next: Books Manager</span>
                             <span>&rarr;</span>
                         </button>
 
                         <button type="submit" name="content-status" value="published" class="submit-article-btn w-full sm:w-auto px-7 py-3.5 bg-[#b4532c] hover:bg-[#923e1b] text-white rounded-xl font-bold uppercase tracking-wider text-xs font-english transition shadow-lg flex items-center justify-center gap-2">
-                            <span>Publish Article to Firestore</span>
+                            <span>Publish Article</span>
                             <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M14 5l7 7m0 0l-7 7m7-7H3"></path></svg>
                         </button>
                         <button type="submit" name="content-status" value="draft" formnovalidate class="submit-article-btn w-full sm:w-auto px-7 py-3.5 bg-white hover:bg-amber-50 text-amber-900 border border-amber-300 rounded-xl font-bold uppercase tracking-wider text-xs font-english transition flex items-center justify-center gap-2">
@@ -683,7 +694,7 @@
                 <div class="bg-white p-6 md:p-8 rounded-3xl border border-[#ebdccb] shadow-sm space-y-4">
                     <div class="flex items-center justify-between border-b border-[#f0e6d6] pb-3 flex-wrap gap-2">
                         <div class="flex items-center gap-2">
-                            <h3 class="text-base font-extrabold text-[#1e1b18]">പുസ്തകങ്ങൾ (Books)</h3>
+                            <h3 class="text-base font-extrabold text-[#1e1b18]">Books</h3>
                             <span id="bm-total-books-counter" class="text-xs font-bold text-amber-800 bg-amber-50 border border-amber-200 px-2.5 py-0.5 rounded-full font-english">0 Books</span>
                         </div>
                         <p class="text-xs text-[#8c7a6b]">അധ്യായങ്ങൾ ക്രമീകരിക്കാനോ വിവരങ്ങൾ തിരുത്താനോ താഴെയുള്ള ബട്ടണുകൾ ഉപയോഗിക്കുക</p>
@@ -753,7 +764,7 @@
                                         Custom Permalink (Book URL Path / Slug)
                                     </label>
                                     <div class="flex items-center bg-white border border-blue-200 rounded-xl px-3 py-1.5 focus-within:border-blue-600 transition">
-                                        <span class="text-xs font-mono text-blue-800 select-none whitespace-nowrap pr-1">nuqtha.vercel.app/book/</span>
+                                        <span class="text-xs font-mono text-blue-800 select-none whitespace-nowrap pr-1">wuas-live.vercel.app/book/</span>
                                         <input 
                                             type="text" 
                                             id="book-meta-slug" 
@@ -798,7 +809,7 @@
                                         <option value="">Loading categories…</option>
                                     </select>
                                     <div class="flex gap-2 mt-2">
-                                        <input id="book-custom-category" type="text" maxlength="80" autocomplete="off" placeholder="Custom / New Category..." class="min-w-0 flex-1 text-xs p-2.5 rounded-lg border border-blue-200 focus:outline-none focus:border-blue-600 bg-white">
+                                        <input id="book-custom-category" type="text" list="admin-category-suggestions" maxlength="80" autocomplete="off" placeholder="Pick or add English pill (e.g. History)..." class="min-w-0 flex-1 text-xs p-2.5 rounded-lg border border-blue-200 focus:outline-none focus:border-blue-600 bg-white">
                                         <button id="book-add-category" type="button" class="shrink-0 px-3 py-2 rounded-lg bg-blue-50 text-blue-800 border border-blue-200 text-xs font-bold hover:bg-blue-100">+ Add / Use</button>
                                     </div>
                                     <p id="book-category-status" class="min-h-4 mt-1 text-[10px] text-slate-500" role="status" aria-live="polite"></p>
@@ -1328,7 +1339,7 @@
                             <h2 class="text-xl font-extrabold text-[#1e1b18]">എഴുത്തുകാരുടെ മാനേജ്‌മെന്റ് (Author Profiles)</h2>
                             <span id="admin-authors-count" class="text-xs font-black font-english text-[#b4532c] bg-[#b4532c]/10 px-3 py-0.5 rounded-full">2</span>
                         </div>
-                        <p class="text-xs text-[#8c7a6b] mt-1">NUQTHA രചയിതാക്കളുടെ പ്രൊഫൈലുകൾ, ജീവചരിത്രം, ചിത്രങ്ങൾ എന്നിവ ഇവിടെ നിർമ്മിക്കുകയോ മാറ്റം വരുത്തുകയോ ചെയ്യാം.</p>
+                        <p class="text-xs text-[#8c7a6b] mt-1">Manage WUAS author profiles, biographies, and photos here.</p>
                     </div>
 
                     <button type="button" id="admin-author-new-btn" class="hidden inline-flex items-center gap-1.5 px-4 py-2 bg-[#b4532c] hover:bg-[#923e1b] text-white text-xs font-bold rounded-xl shadow transition font-english">
@@ -1485,10 +1496,10 @@
                 <div class="border-b border-[#f0e6d6] pb-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                     <div>
                         <div class="flex items-center gap-2.5">
-                            <h2 class="text-xl font-extrabold text-[#1e1b18]">ലേഖനങ്ങൾ (Articles)</h2>
+                            <h2 class="text-xl font-extrabold text-[#1e1b18]">Articles</h2>
                             <span id="article-count" class="text-xs font-black font-english text-[#b4532c] bg-[#b4532c]/10 px-3 py-0.5 rounded-full">0</span>
                         </div>
-                        <p class="text-xs text-[#8c7a6b] mt-0.5">പ്രസിദ്ധീകരിച്ച ലേഖനങ്ങളും ഡ്രാഫ്റ്റുകളും ഇവിടെ മാനേജ് ചെയ്യാം (പുസ്തകങ്ങൾ 'Books' ടാബിൽ ലഭ്യമാണ്)</p>
+                        <p class="text-xs text-[#8c7a6b] mt-0.5">Manage published articles and drafts. Use Books to manage full editions.</p>
                     </div>
 
                     <button type="button" onclick="window.switchAdminTab('create')" class="inline-flex items-center gap-1.5 px-4 py-2 bg-[#b4532c] hover:bg-[#923e1b] text-white text-xs font-bold rounded-xl shadow transition self-start sm:self-auto font-english">
@@ -2045,7 +2056,7 @@
 
                                 <label class="block space-y-1 text-xs font-bold text-[#5a4b41] dark:text-slate-300">
                                     <span>Author (രചയിതാവ്)</span>
-                                    <input name="author" value="Nuqtha Press" maxlength="40" placeholder="Author name" class="w-full px-3.5 py-2.5 rounded-xl border border-[#ebdccb] dark:border-white/10 bg-white dark:bg-[#12141d] text-xs font-semibold outline-none focus:border-[#b4532c] dark:text-white">
+                                    <input name="author" value="WUAS Press" maxlength="40" placeholder="Author name" class="w-full px-3.5 py-2.5 rounded-xl border border-[#ebdccb] dark:border-white/10 bg-white dark:bg-[#12141d] text-xs font-semibold outline-none focus:border-[#b4532c] dark:text-white">
                                 </label>
                             </div>
 
@@ -2155,7 +2166,7 @@
 
     <!-- Footer -->
     <footer class="bg-[#241711] text-[#cbbba9] text-xs text-center py-4 border-t border-white/10 font-english mt-8">
-        NUQTHA Admin Dashboard &bull; Connected to Shared Realtime Firestore
+        WUAS Admin Dashboard &bull; Live Content Management
     </footer>
 
     </div>

@@ -964,6 +964,12 @@ async function populateCategoryControls(
             filterSelect.innerHTML = `<option value="ALL">All categories</option>${categories.map(category => `<option value="${escapeAdminHtml(category.slug)}">${escapeAdminHtml(category.name)}</option>`).join("")}`;
             filterSelect.value = categories.some(category => category.slug === selected) ? selected : "ALL";
         }
+        const suggestionList = document.getElementById("admin-category-suggestions");
+        if (suggestionList) {
+            suggestionList.innerHTML = categories
+                .map(category => `<option value="${escapeAdminHtml(category.name)}"></option>`)
+                .join("");
+        }
     } catch (error) {
         console.error("[Admin Categories] Could not populate category controls.", error);
         if (requestId !== categoryControlsRequest) return;
@@ -1677,6 +1683,7 @@ async function handleFormSubmit(event) {
         const rawPriority = document.getElementById("art-priority")?.value;
         const rawBookName = document.getElementById("art-playlist-name")?.value || "";
         const isBookCover = document.getElementById("art-is-book")?.checked || false;
+        const featuredInTopic = document.getElementById("art-featured-in-topic")?.checked || false;
 
         const cleanExistingArticleCover = isPlaceholderImageUrl(originalArticleImages.imageUrl) ? "" : originalArticleImages.imageUrl;
         const cleanExistingArticleThumb = isPlaceholderImageUrl(originalArticleImages.thumbnailUrl) ? "" : originalArticleImages.thumbnailUrl;
@@ -1802,6 +1809,7 @@ async function handleFormSubmit(event) {
             fontSize: rawFontSize,
             placement: rawPlacement,
             priority: rawPriority,
+            featuredInTopic,
             bookName: rawBookName,
             bookId: resolvedBookId,
             parentBookId: resolvedBookId,
@@ -1921,7 +1929,7 @@ async function handleFormSubmit(event) {
 
             showGlobalStatus(contentStatus === "draft"
                 ? "ലേഖനം ഡ്രാഫ്റ്റായി സേവ് ചെയ്തു."
-                : "ലേഖനം വിജയകരമായി പ്രസിദ്ധീകരിച്ചു! (Live on NUQTHA) 🎉", "success");
+                : "Article published successfully! (Live on WUAS) 🎉", "success");
             resetFormFields();
             setSubmitButtonFeedback(event?.submitter, contentStatus === "draft" ? "Saved" : "Published");
             articleStatusFilter = contentStatus;
@@ -1960,7 +1968,7 @@ function setSubmitButtonsLoading(isLoading) {
             } else {
                 btn.innerHTML = isEdit
                     ? `<span>Save & Publish Changes</span><svg class="w-4 h-4 ml-1.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"></path></svg>`
-                    : `<span>Publish to Firestore</span><svg class="w-4 h-4 ml-1.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M14 5l7 7m0 0l-7 7m7-7H3"></path></svg>`;
+                    : `<span>Publish Article</span><svg class="w-4 h-4 ml-1.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M14 5l7 7m0 0l-7 7m7-7H3"></path></svg>`;
             }
         }
     });
@@ -2046,10 +2054,12 @@ function resetFormFields() {
     const priorityEl = document.getElementById("art-priority");
     const playlistEl = document.getElementById("art-playlist-name");
     const isBookEl = document.getElementById("art-is-book");
+    const featuredInTopicEl = document.getElementById("art-featured-in-topic");
     if (placementEl) placementEl.value = "AUTO";
     if (priorityEl) priorityEl.value = "10";
     if (playlistEl) playlistEl.value = "";
     if (isBookEl) isBookEl.checked = false;
+    if (featuredInTopicEl) featuredInTopicEl.checked = false;
 
     // Reset Excerpt UI
     const excerptInput = document.getElementById("art-excerpt");
@@ -2166,6 +2176,8 @@ window.startEditArticle = function (id) {
     if (playlistInput) playlistInput.value = art.bookName || "";
     const isBookToggle = document.getElementById("art-is-book");
     if (isBookToggle) isBookToggle.checked = (art.type === "BOOK");
+    const featuredInTopicToggle = document.getElementById("art-featured-in-topic");
+    if (featuredInTopicToggle) featuredInTopicToggle.checked = Boolean(art.featuredInTopic);
 
     // Colors
     const titleColorInput = document.getElementById("art-title-color");

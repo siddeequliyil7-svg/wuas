@@ -33,9 +33,11 @@ import {
     getCachedDarsFolders,
     getDarsExternalPlayUrl,
     isDarsClassDoc,
-    isTelegramUrl
+    isTelegramUrl,
+    sortDarsClasses,
+    sortDarsFolders
 } from "./js/dars-store.js";
-import { fetchVideos, getCachedVideos } from "./js/videos-store.js";
+import { fetchVideos, getCachedVideos, sortVideoItems } from "./js/videos-store.js";
 import { openYouTubePlayerSheet } from "./js/player-sheet.js";
 import { parseYouTubeUrl, sanitizeHttpsUrl } from "./js/media-utils.js";
 import { trackMediaOpen } from "./js/analytics-tracker.js";
@@ -351,11 +353,21 @@ let searchContentLoaded = false;
 let siteCategories = getCachedCategories();
 let siteCategoryById = new Map(siteCategories.map(category => [category.slug, category]));
 
+function formatDisplayPillLabel(label) {
+    const clean = String(label || "").trim();
+    if (!clean) return "";
+    // Convert ALL-CAPS ASCII labels (e.g. "ISLAMIC SCHOLARS") to Title Case for clean filter pills
+    if (/^[A-Z0-9\s&/()-]+$/.test(clean) && clean.length > 2 && clean !== "ALL" && clean !== "FREE" && clean !== "PDF") {
+        return clean.toLowerCase().replace(/\b([a-z])/g, (_, ch) => ch.toUpperCase());
+    }
+    return clean;
+}
+
 function categoryLabel(cat) {
     const rawCat = !cat || String(cat).trim().toUpperCase() === "GENERAL" ? "HISTORY" : cat;
     const categoryId = slugifyCategory(rawCat);
     const category = siteCategoryById.get(categoryId);
-    return category?.name || String(rawCat).trim().toUpperCase();
+    return formatDisplayPillLabel(category?.name || String(rawCat).trim());
 }
 window.categoryLabel = categoryLabel;
 
@@ -2515,13 +2527,19 @@ let videosState = {
     loaded: false,
     loading: false,
     error: null,
+    activeChip: "__ALL__",
     visibleCount: VIDEOS_PAGE_SIZE
+};
+
+let booksUiState = {
+    activeChip: "__ALL__"
 };
 
 let articlesUiState = {
     search: "",
     activeChip: "__ALL__",
-    visibleCount: ARTICLES_PAGE_SIZE
+    visibleCount: ARTICLES_PAGE_SIZE,
+    expandedTopics: new Set()
 };
 
 let darsState = {
@@ -2635,51 +2653,50 @@ function findDarsFolderByIdOrSlug(folders, key) {
 }
 
 function renderDarsesLibrary(container) {
-    const folders = Array.isArray(darsState.folders)
-        ? darsState.folders.filter(f => f && f.status === "published")
-        : [];
-    const classes = Array.isArray(darsState.classes)
-        ? darsState.classes.filter(c => c && c.status === "published")
-        : [];
-
-    const countByFolder = new Map();
-    classes.forEach(cls => {
-        countByFolder.set(cls.categoryId, (countByFolder.get(cls.categoryId) || 0) + 1);
-    });
+    const folders = sortDarsFolders(
+        Array.isArray(darsState.folders)
+            ? darsState.folders.filter(f => f && f.status === "published")
+            : []
+    );
+    const classes = sortDarsClasses(
+        Array.isArray(darsState.classes)
+            ? darsState.classes.filter(c => c && c.status === "published")
+            : []
+    );
 
     const activeFolder = selectedDarsFolderId
         ? findDarsFolderByIdOrSlug(folders, selectedDarsFolderId)
         : null;
 
     if (selectedDarsFolderId && activeFolder) {
-        // ─── LEVEL 2: Ordered Numbered Class List Inside Folder ───
-        const allFolderClasses = classes
-            .filter(c => c.categoryId === activeFolder.id)
-            .sort((a, b) => (Number(a.order) || 0) - (Number(b.order) || 0));
+        // ─── LEVEL 2: Ordered Numbered Class List & Telegram/External Links Inside Dars Cover ───
+        const allFolderClasses = sortDarsClasses(
+            classes.filter(c => c.categoryId === activeFolder.id)
+        );
         const total = allFolderClasses.length;
         const accent = /^#[0-9a-f]{3,8}$/i.test(activeFolder.accentColor || "") ? activeFolder.accentColor : "#0B6E8A";
-
         const hasHeroCover = Boolean(activeFolder.coverUrl && typeof activeFolder.coverUrl === "string" && activeFolder.coverUrl.trim());
+
         let html = `
             <div class="wuas-dars-level2-head">
                 <button type="button" class="wuas-dars-back-btn" id="wuas-dars-back-folders">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg>
-                    <span>ദർസുകൾ</span>
+                    <span>Darses</span>
                 </button>
-                <div class="wuas-dars-folder-hero" style="border-left: 3px solid ${escapeHtml(accent)};">
-                    <div class="wuas-dars-hero-badge"${hasHeroCover ? "" : ` style="background:${escapeHtml(accent)}"`}>
+                <div class="wuas-dars-folder-hero">
+                    <div class="wuas-dars-hero-cover-wrap"${hasHeroCover ? "" : ` style="background:${escapeHtml(accent)}"`}>
                         ${hasHeroCover
                             ? `<img src="${escapeHtml(activeFolder.coverUrl)}" alt="${escapeHtml(activeFolder.title)}" class="wuas-dars-folder-cover" referrerpolicy="no-referrer">
                                <span class="wuas-dars-folder-fallback hidden" data-dars-folder-fallback style="background:${escapeHtml(accent)}">${renderDarsFolderIconSvg()}</span>`
                             : renderDarsFolderIconSvg()}
                     </div>
-                <div class="min-w-0 flex-1">
-                    <h1 class="wuas-dars-hero-title">${escapeHtml(activeFolder.title)}</h1>
-                    ${activeFolder.description ? `<p class="wuas-dars-hero-desc">${escapeHtml(activeFolder.description)}</p>` : ""}
-                    <p class="wuas-dars-hero-count tabular-nums">${total} ക്ലാസുകൾ</p>
+                    <div class="min-w-0 flex-1">
+                        <h1 class="wuas-dars-hero-title">${escapeHtml(activeFolder.title)}</h1>
+                        ${activeFolder.description ? `<p class="wuas-dars-hero-desc">${escapeHtml(activeFolder.description)}</p>` : ""}
+                        <p class="wuas-dars-hero-count tabular-nums">${total} ${total === 1 ? "Part" : "Parts"}</p>
+                    </div>
                 </div>
-            </div>
-        </div>`;
+            </div>`;
 
         if (darsState.loading && total === 0) {
             html += buildDarsSkeletonCards();
@@ -2698,8 +2715,8 @@ function renderDarsesLibrary(container) {
             html += `
             <div class="wuas-darses-base">
                 <div class="wuas-darses-base-icon" aria-hidden="true">${renderDarsFolderIconSvg()}</div>
-                <h2 class="wuas-darses-base-title">ക്ലാസുകൾ ഉടൻ ചേർക്കും</h2>
-                <p class="wuas-darses-base-body">${escapeHtml(activeFolder.title)} എന്ന പരമ്പരയിലെ ക്ലാസുകൾ ഉടൻ ഇവിടെ ലഭ്യമാകും.</p>
+                <h2 class="wuas-darses-base-title">No classes added yet</h2>
+                <p class="wuas-darses-base-body">Classes and links for ${escapeHtml(activeFolder.title)} will appear here once published.</p>
             </div>`;
             container.innerHTML = html;
             attachDarsThumbnailFallbacks(container);
@@ -2718,7 +2735,7 @@ function renderDarsesLibrary(container) {
             <div class="wuas-dars-controls">
                 <div class="wuas-dars-search-wrap">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
-                    <input type="search" id="wuas-dars-class-search" class="wuas-dars-search-input" placeholder="ക്ലാസ് തിരയുക..." value="${escapeHtml(darsState.classSearch)}" aria-label="Search classes in this folder">
+                    <input type="search" id="wuas-dars-class-search" class="wuas-dars-search-input" placeholder="Search classes..." value="${escapeHtml(darsState.classSearch)}" aria-label="Search classes in this series">
                 </div>
             </div>`;
         }
@@ -2742,7 +2759,7 @@ function renderDarsesLibrary(container) {
             const visible = filtered.slice(0, darsState.visibleClassCount);
 
             if (filtered.length === 0) {
-                rowsEl.innerHTML = `<li class="wuas-empty-inline">തിരയലിന് അനുയോജ്യമായ ക്ലാസുകളില്ല.</li>`;
+                rowsEl.innerHTML = `<li class="wuas-empty-inline">No matching classes found.</li>`;
                 moreWrap.innerHTML = "";
                 return;
             }
@@ -2754,9 +2771,9 @@ function renderDarsesLibrary(container) {
                 const isTG = !isYT && (cls.linkType === "telegram" || isTelegramUrl(openUrl));
                 const sourceLabel = isYT
                     ? (ytParsed.kind === "playlist" ? "YouTube Playlist" : "YouTube")
-                    : (isTG ? "Telegram" : "Link");
+                    : (isTG ? "Telegram" : "Open Link");
                 const sourceMod = isYT ? "yt" : (isTG ? "tg" : "link");
-                const classNum = idx + 1;
+                const classNum = cls.sortOrderSet && Number(cls.order) > 0 ? Number(cls.order) : (idx + 1);
 
                 if (isYT) {
                     return `
@@ -2811,7 +2828,7 @@ function renderDarsesLibrary(container) {
 
             if (filtered.length > visible.length) {
                 const remaining = filtered.length - visible.length;
-                moreWrap.innerHTML = `<button type="button" class="wuas-load-more-btn" id="wuas-dars-load-more">കൂടുതൽ കാണുക (${remaining})</button>`;
+                moreWrap.innerHTML = `<button type="button" class="wuas-load-more-btn" id="wuas-dars-load-more">Show more (${remaining})</button>`;
                 moreWrap.querySelector("#wuas-dars-load-more")?.addEventListener("click", () => {
                     darsState.visibleClassCount += DARS_CLASSES_PAGE_SIZE;
                     paintClassRows();
@@ -2843,20 +2860,21 @@ function renderDarsesLibrary(container) {
         return;
     }
 
-    // ─── LEVEL 1: Categories / Folders Grid ───
+    // ─── LEVEL 1: Clean Centered Header + English Filter Pills + Rounded-Square Cover Frames ───
     let html = `
-    <div class="wuas-section-header">
-        <div class="min-w-0">
-            <h1 class="wuas-section-title">ദർസുകൾ</h1>
-            <p class="wuas-section-sub tabular-nums">പഠന പരമ്പരകൾ${folders.length > 0 ? ` · ${folders.length}` : ""}</p>
-        </div>
-        <button type="button" class="show-all-home-btn wuas-back-btn">&larr; Home</button>
+    <div class="wuas-section-header wuas-section-header--centered">
+        <h1 class="wuas-section-title">Darses</h1>
     </div>`;
 
     if (darsState.loading && folders.length === 0) {
-        html += buildDarsSkeletonCards();
+        html += `<div class="wuas-dars-cover-grid" aria-busy="true" aria-label="Loading Darses">
+            ${[0, 1, 2, 3].map(() => `
+                <div class="wuas-dars-frame-skeleton">
+                    <div class="wuas-dars-skel-box wuas-dars-frame-skel-img"></div>
+                    <div class="wuas-dars-skel-box wuas-dars-frame-skel-title"></div>
+                </div>`).join("")}
+        </div>`;
         container.innerHTML = html;
-        container.querySelectorAll(".show-all-home-btn").forEach(btn => btn.addEventListener("click", () => switchToCategory("ALL")));
         return;
     }
 
@@ -2864,73 +2882,50 @@ function renderDarsesLibrary(container) {
         html += `
         <div class="wuas-darses-base">
             <div class="wuas-darses-base-icon" aria-hidden="true">${renderDarsFolderIconSvg()}</div>
-            <h2 class="wuas-darses-base-title">ദർസ് പരമ്പരകൾ ഉടൻ ചേർക്കും</h2>
-            <p class="wuas-darses-base-body">പുതിയ ദർസ് ക്ലാസുകൾ ഉടൻ ഇവിടെ ലഭ്യമാകും.</p>
+            <h2 class="wuas-darses-base-title">No Dars series published yet</h2>
+            <p class="wuas-darses-base-body">New Dars categories and classes will appear here once published.</p>
         </div>`;
         container.innerHTML = html;
-        container.querySelectorAll(".show-all-home-btn").forEach(btn => btn.addEventListener("click", () => switchToCategory("ALL")));
         return;
     }
 
     html += `
     <div class="wuas-dars-controls">
-        <div class="wuas-dars-search-wrap">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
-            <input type="search" id="wuas-dars-search-input" class="wuas-dars-search-input" placeholder="പരമ്പര തിരയുക..." value="${escapeHtml(darsState.search)}" aria-label="Search Dars folders">
+        <div class="wuas-cat-chips" role="tablist" aria-label="Filter Dars categories">
+            <button type="button" class="wuas-cat-chip${darsState.activeChip === "__ALL__" ? " is-active" : ""}" data-dars-chip="__ALL__" role="tab" aria-selected="${darsState.activeChip === "__ALL__" ? "true" : "false"}">All</button>
+            ${folders.map(f => `<button type="button" class="wuas-cat-chip${darsState.activeChip === f.id ? " is-active" : ""}" data-dars-chip="${escapeHtml(f.id)}" role="tab" aria-selected="${darsState.activeChip === f.id ? "true" : "false"}">${escapeHtml(f.title)}</button>`).join("")}
         </div>
-        ${folders.length > 1
-            ? `<div class="wuas-cat-chips" role="tablist" aria-label="Filter Dars series">
-                   <button type="button" class="wuas-cat-chip${darsState.activeChip === "__ALL__" ? " is-active" : ""}" data-dars-chip="__ALL__">എല്ലാം</button>
-                   ${folders.map(f => `<button type="button" class="wuas-cat-chip${darsState.activeChip === f.id ? " is-active" : ""}" data-dars-chip="${escapeHtml(f.id)}">${escapeHtml(f.title)}</button>`).join("")}
-               </div>`
-            : ""}
     </div>
-    <div id="wuas-dars-folder-grid" class="wuas-dars-folder-grid"></div>`;
+    <div id="wuas-dars-cover-grid" class="wuas-dars-cover-grid"></div>`;
 
     container.innerHTML = html;
 
-    const gridEl = container.querySelector("#wuas-dars-folder-grid");
-    const searchInput = container.querySelector("#wuas-dars-search-input");
+    const gridEl = container.querySelector("#wuas-dars-cover-grid");
 
     function paintFolderGrid() {
-        const q = (darsState.search || "").trim().toLowerCase();
-        const filtered = folders.filter(f => {
-            if (darsState.activeChip !== "__ALL__" && f.id !== darsState.activeChip) return false;
-            if (!q) return true;
-            return `${f.title} ${f.description || ""}`.toLowerCase().includes(q);
-        });
+        const filtered = folders.filter(f => darsState.activeChip === "__ALL__" || f.id === darsState.activeChip);
 
         if (filtered.length === 0) {
             gridEl.innerHTML = `
             <div class="wuas-empty-state" style="grid-column:1 / -1;">
-                <h2 class="wuas-empty-title">തിരയലിന് അനുയോജ്യമായ പരമ്പരകളില്ല</h2>
-                <p class="wuas-empty-body">മറ്റൊരു വാക്ക് നൽകി വീണ്ടും തിരയുക.</p>
+                <h2 class="wuas-empty-title">No matching Dars series</h2>
+                <p class="wuas-empty-body">Try selecting another category filter above.</p>
             </div>`;
             return;
         }
 
         gridEl.innerHTML = filtered.map(folder => {
-            const count = darsState.loaded
-                ? (countByFolder.get(folder.id) ?? 0)
-                : (countByFolder.get(folder.id) || folder.classCount || 0);
             const accent = /^#[0-9a-f]{3,8}$/i.test(folder.accentColor || "") ? folder.accentColor : "#0B6E8A";
             const hasCover = Boolean(folder.coverUrl && typeof folder.coverUrl === "string" && folder.coverUrl.trim());
             return `
-            <button type="button" class="wuas-dars-folder-card" style="border-left-color:${escapeHtml(accent)};--wuas-card-accent:${escapeHtml(accent)};" data-open-dars-folder="${escapeHtml(folder.slug || folder.id)}" aria-label="${escapeHtml(folder.title)} തുറക്കുക">
-                <div class="wuas-dars-folder-visual"${hasCover ? "" : ` style="background:${escapeHtml(accent)}"`}>
+            <button type="button" class="wuas-dars-frame-card" data-open-dars-folder="${escapeHtml(folder.slug || folder.id)}" aria-label="${escapeHtml(folder.title)}">
+                <div class="wuas-dars-frame-media"${hasCover ? "" : ` style="background:linear-gradient(145deg, ${escapeHtml(accent)}, #0F172A)"`}>
                     ${hasCover
                         ? `<img src="${escapeHtml(folder.coverUrl)}" alt="${escapeHtml(folder.title)}" class="wuas-dars-folder-cover" loading="lazy" decoding="async" referrerpolicy="no-referrer">
-                           <span class="wuas-dars-folder-fallback hidden" data-dars-folder-fallback style="background:${escapeHtml(accent)}">${renderDarsFolderIconSvg()}</span>`
+                           <span class="wuas-dars-folder-fallback hidden" data-dars-folder-fallback style="background:linear-gradient(145deg, ${escapeHtml(accent)}, #0F172A)">${renderDarsFolderIconSvg()}</span>`
                         : renderDarsFolderIconSvg()}
                 </div>
-                <div class="wuas-dars-folder-info">
-                    <h2 class="wuas-dars-folder-title">${escapeHtml(folder.title)}</h2>
-                    ${folder.description ? `<p class="wuas-dars-folder-desc">${escapeHtml(folder.description)}</p>` : ""}
-                    <span class="wuas-dars-folder-count tabular-nums">${count} ക്ലാസുകൾ</span>
-                </div>
-                <span class="wuas-dars-folder-chevron" aria-hidden="true">
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18l6-6-6-6"/></svg>
-                </span>
+                <h2 class="wuas-dars-frame-title">${escapeHtml(folder.title)}</h2>
             </button>`;
         }).join("");
 
@@ -2950,21 +2945,16 @@ function renderDarsesLibrary(container) {
 
     paintFolderGrid();
 
-    if (searchInput) {
-        searchInput.addEventListener("input", () => {
-            darsState.search = searchInput.value;
-            paintFolderGrid();
-        });
-    }
     container.querySelectorAll("[data-dars-chip]").forEach(chip => {
         chip.addEventListener("click", () => {
             darsState.activeChip = chip.dataset.darsChip;
-            container.querySelectorAll("[data-dars-chip]").forEach(c => c.classList.toggle("is-active", c === chip));
+            container.querySelectorAll("[data-dars-chip]").forEach(c => {
+                const active = c === chip;
+                c.classList.toggle("is-active", active);
+                c.setAttribute("aria-selected", active ? "true" : "false");
+            });
             paintFolderGrid();
         });
-    });
-    container.querySelectorAll(".show-all-home-btn").forEach(btn => {
-        btn.addEventListener("click", () => switchToCategory("ALL"));
     });
 }
 
@@ -2995,76 +2985,107 @@ function loadAndRenderDarses(container) {
 }
 
 function renderVideosLibrary(container) {
-    const items = Array.isArray(videosState.items)
-        ? videosState.items.filter(v => v && v.status === "published")
-        : [];
-    const visible = items.slice(0, videosState.visibleCount);
+    const allItems = sortVideoItems(
+        Array.isArray(videosState.items)
+            ? videosState.items.filter(v => v && v.status === "published")
+            : []
+    );
 
     let html = `
-    <div class="wuas-section-header">
-        <div class="min-w-0">
-            <h1 class="wuas-section-title">വീഡിയോകൾ</h1>
-            <p class="wuas-section-sub tabular-nums">പ്രഭാഷണങ്ങളും ക്ലാസുകളും${items.length > 0 ? ` · ${items.length}` : ""}</p>
-        </div>
-        <button type="button" class="show-all-home-btn wuas-back-btn">&larr; Home</button>
+    <div class="wuas-section-header wuas-section-header--centered">
+        <h1 class="wuas-section-title">Videos</h1>
     </div>`;
 
-    if (videosState.loading && items.length === 0) {
+    if (videosState.loading && allItems.length === 0) {
         html += buildVideosSkeletonGrid();
         container.innerHTML = html;
-        container.querySelectorAll(".show-all-home-btn").forEach(btn => btn.addEventListener("click", () => switchToCategory("ALL")));
         return;
     }
 
-    if (items.length === 0) {
+    if (allItems.length === 0) {
         html += `
         <div class="wuas-empty-state">
-            <h2 class="wuas-empty-title">വീഡിയോകൾ ഉടൻ ചേർക്കും</h2>
-            <p class="wuas-empty-body">പുതിയ വീഡിയോകൾ പ്രസിദ്ധീകരിക്കുമ്പോൾ ഇവിടെ ലഭ്യമാകും.</p>
+            <h2 class="wuas-empty-title">No videos published yet</h2>
+            <p class="wuas-empty-body">Published lectures and video lessons will appear here.</p>
             <div class="flex flex-wrap items-center justify-center gap-2.5 pt-2">
-                <button type="button" data-empty-nav="ARTICLES_ALL" class="wuas-empty-btn wuas-empty-btn--primary">ലേഖനങ്ങൾ വായിക്കുക</button>
-                <button type="button" data-empty-nav="DARSES" class="wuas-empty-btn">ദർസുകൾ കാണുക</button>
+                <button type="button" data-empty-nav="ARTICLES_ALL" class="wuas-empty-btn wuas-empty-btn--primary">Browse Articles</button>
+                <button type="button" data-empty-nav="DARSES" class="wuas-empty-btn">View Darses</button>
             </div>
         </div>`;
         container.innerHTML = html;
-        container.querySelectorAll(".show-all-home-btn").forEach(btn => btn.addEventListener("click", () => switchToCategory("ALL")));
         container.querySelectorAll("[data-empty-nav]").forEach(btn => btn.addEventListener("click", () => switchToCategory(btn.dataset.emptyNav)));
         return;
     }
 
-    html += `<div class="wuas-videos-grid">`;
-    visible.forEach(item => {
-        const ytId = item.videoId || extractDarsYouTubeId(item.url || "");
-        const thumbUrl = item.thumbnailUrl || (ytId ? `https://i.ytimg.com/vi/${ytId}/hqdefault.jpg` : "");
-        html += `
-        <button type="button" class="wuas-video-card" data-video-id="${escapeHtml(item.id)}" data-video-url="${escapeHtml(item.url)}" data-video-title="${escapeHtml(item.title)}" data-video-channel="${escapeHtml(item.channel || "")}" aria-label="${escapeHtml(item.title)} പ്ലേ ചെയ്യുക">
-            <div class="wuas-video-thumb">
-                ${thumbUrl
-                    ? `<img src="${escapeHtml(thumbUrl)}" data-yt-id="${escapeHtml(ytId)}" alt="${escapeHtml(item.title)}" class="wuas-video-img" loading="lazy" decoding="async" referrerpolicy="no-referrer">`
-                    : `<div class="wuas-video-fallback" aria-hidden="true"></div>`}
-                <div class="wuas-video-fallback hidden" data-video-fallback aria-hidden="true"></div>
-                <span class="wuas-video-scrim" aria-hidden="true"></span>
-                <span class="wuas-video-play" aria-hidden="true">${renderPlayCircleIconSvg()}</span>
-                ${item.duration ? `<span class="wuas-video-duration tabular-nums">${escapeHtml(item.duration)}</span>` : ""}
-            </div>
-            <div class="wuas-video-meta">
-                <h2 class="wuas-video-title">${escapeHtml(item.title)}</h2>
-                ${item.channel ? `<p class="wuas-video-channel">${escapeHtml(item.channel)}</p>` : ""}
-            </div>
-        </button>`;
+    const topicSet = new Set();
+    allItems.forEach(item => {
+        const rawTopic = String(item.channel || "").trim();
+        if (rawTopic) topicSet.add(rawTopic);
     });
-    html += `</div>`;
+    const topics = Array.from(topicSet);
+    if (videosState.activeChip !== "__ALL__" && !topicSet.has(videosState.activeChip)) {
+        videosState.activeChip = "__ALL__";
+    }
 
-    if (items.length > visible.length) {
-        const remaining = items.length - visible.length;
+    const filteredItems = allItems.filter(v => {
+        if (videosState.activeChip === "__ALL__") return true;
+        return String(v.channel || "").trim() === videosState.activeChip;
+    });
+    const visible = filteredItems.slice(0, videosState.visibleCount);
+
+    html += `
+    <div class="wuas-dars-controls">
+        <div class="wuas-cat-chips" role="tablist" aria-label="Filter videos by topic">
+            <button type="button" class="wuas-cat-chip${videosState.activeChip === "__ALL__" ? " is-active" : ""}" data-video-chip="__ALL__" role="tab" aria-selected="${videosState.activeChip === "__ALL__" ? "true" : "false"}">All</button>
+            ${topics.map(t => `<button type="button" class="wuas-cat-chip${videosState.activeChip === t ? " is-active" : ""}" data-video-chip="${escapeHtml(t)}" role="tab" aria-selected="${videosState.activeChip === t ? "true" : "false"}">${escapeHtml(formatDisplayPillLabel(t))}</button>`).join("")}
+        </div>
+    </div>`;
+
+    if (filteredItems.length === 0) {
+        html += `<div class="wuas-empty-inline">No videos found in this category.</div>`;
+    } else {
+        html += `<div class="wuas-videos-grid">`;
+        visible.forEach(item => {
+            const ytId = item.videoId || extractDarsYouTubeId(item.url || "");
+            const thumbUrl = item.thumbnailUrl || (ytId ? `https://i.ytimg.com/vi/${ytId}/hqdefault.jpg` : "");
+            html += `
+            <button type="button" class="wuas-video-card" data-video-id="${escapeHtml(item.id)}" data-video-url="${escapeHtml(item.url)}" data-video-title="${escapeHtml(item.title)}" data-video-channel="${escapeHtml(item.channel || "")}" aria-label="${escapeHtml(item.title)}">
+                <div class="wuas-video-thumb">
+                    ${thumbUrl
+                        ? `<img src="${escapeHtml(thumbUrl)}" data-yt-id="${escapeHtml(ytId)}" alt="${escapeHtml(item.title)}" class="wuas-video-img" loading="lazy" decoding="async" referrerpolicy="no-referrer">`
+                        : `<div class="wuas-video-fallback" aria-hidden="true"></div>`}
+                    <div class="wuas-video-fallback hidden" data-video-fallback aria-hidden="true"></div>
+                    <span class="wuas-video-scrim" aria-hidden="true"></span>
+                    <span class="wuas-video-play" aria-hidden="true">${renderPlayCircleIconSvg()}</span>
+                    ${item.duration ? `<span class="wuas-video-duration tabular-nums">${escapeHtml(item.duration)}</span>` : ""}
+                </div>
+                <div class="wuas-video-meta">
+                    <h2 class="wuas-video-title">${escapeHtml(item.title)}</h2>
+                    ${item.channel ? `<p class="wuas-video-channel">${escapeHtml(formatDisplayPillLabel(item.channel))}</p>` : ""}
+                </div>
+            </button>`;
+        });
+        html += `</div>`;
+    }
+
+    if (filteredItems.length > visible.length) {
+        const remaining = filteredItems.length - visible.length;
         html += `
         <div class="wuas-load-more-wrap">
-            <button type="button" class="wuas-load-more-btn" id="wuas-videos-load-more">കൂടുതൽ കാണുക (${remaining})</button>
+            <button type="button" class="wuas-load-more-btn" id="wuas-videos-load-more">Show more (${remaining})</button>
         </div>`;
     }
 
     container.innerHTML = html;
     attachVideoThumbnailFallbacks(container);
+
+    container.querySelectorAll("[data-video-chip]").forEach(chip => {
+        chip.addEventListener("click", () => {
+            videosState.activeChip = chip.dataset.videoChip;
+            videosState.visibleCount = VIDEOS_PAGE_SIZE;
+            renderVideosLibrary(container);
+        });
+    });
 
     container.querySelectorAll("[data-video-url]").forEach(btn => {
         btn.addEventListener("click", () => {
@@ -3081,8 +3102,6 @@ function renderVideosLibrary(container) {
         videosState.visibleCount += VIDEOS_PAGE_SIZE;
         renderVideosLibrary(container);
     });
-
-    container.querySelectorAll(".show-all-home-btn").forEach(btn => btn.addEventListener("click", () => switchToCategory("ALL")));
 }
 
 function loadAndRenderVideos(container) {
@@ -3091,7 +3110,7 @@ function loadAndRenderVideos(container) {
     videosState.loading = true;
     fetchVideos({ forceRefresh: !videosState.loaded })
         .then(items => {
-            videosState.items = items || [];
+            videosState.items = sortVideoItems(items || []);
             videosState.loaded = true;
             videosState.loading = false;
             videosState.error = null;
@@ -3110,6 +3129,35 @@ function loadAndRenderVideos(container) {
         });
 }
 
+function buildFeaturedTopicArticleCard(art, savedSet) {
+    const cleanTitle = stripMarkdown(art.title || "").trim() || "Untitled";
+    const storyUrl = getStoryUrl(art) || "#";
+    const catName = art.category ? categoryLabel(normalizeCategoryName(art.category)) : "";
+    const authorName = String(art.author || "").trim();
+    const excerptText = stripMarkdown(art.excerpt || "").trim();
+    const isSaved = savedSet.has(art.id);
+    const thumbMarkup = buildCardImageMarkup(art, "wuas-topic-feat-img", cleanTitle, 800, 450, true, "/article-placeholder.svg");
+
+    return `
+    <article class="wuas-topic-featured-card" data-id="${escapeHtml(art.id)}">
+        <a href="${escapeHtml(storyUrl)}" class="wuas-topic-featured-link">
+            <div class="wuas-topic-featured-media nuqtha-img-slot">
+                <div class="nuqtha-img-skeleton" data-nuqtha-image-skeleton aria-hidden="true"></div>
+                ${thumbMarkup}
+            </div>
+            <div class="wuas-topic-featured-body">
+                ${catName ? `<span class="wuas-mag-cat">${escapeHtml(catName)}</span>` : ""}
+                <h3 class="wuas-topic-featured-title">${escapeHtml(cleanTitle)}</h3>
+                ${excerptText ? `<p class="wuas-topic-featured-excerpt">${escapeHtml(excerptText)}</p>` : ""}
+                ${authorName ? `<p class="wuas-mag-author">${escapeHtml(authorName)}</p>` : ""}
+            </div>
+        </a>
+        <button type="button" class="wuas-topic-save-btn${isSaved ? " is-saved" : ""}" data-save-article-id="${escapeHtml(art.id)}" aria-pressed="${isSaved ? "true" : "false"}" aria-label="${isSaved ? "Remove bookmark" : "Save article"}">
+            ${renderBookmarkIconSvg(isSaved)}
+        </button>
+    </article>`;
+}
+
 function buildMagazineArticleRow(art, savedSet) {
     const cleanTitle = stripMarkdown(art.title || "").trim() || "Untitled";
     const storyUrl = getStoryUrl(art) || "#";
@@ -3123,7 +3171,7 @@ function buildMagazineArticleRow(art, savedSet) {
         <a href="${escapeHtml(storyUrl)}" class="wuas-mag-link">
             <div class="wuas-mag-body">
                 ${catName ? `<span class="wuas-mag-cat">${escapeHtml(catName)}</span>` : ""}
-                <h2 class="wuas-mag-title">${escapeHtml(cleanTitle)}</h2>
+                <h3 class="wuas-mag-title">${escapeHtml(cleanTitle)}</h3>
                 ${authorName ? `<p class="wuas-mag-author">${escapeHtml(authorName)}</p>` : ""}
             </div>
             <div class="wuas-mag-thumb nuqtha-img-slot">
@@ -3131,10 +3179,39 @@ function buildMagazineArticleRow(art, savedSet) {
                 ${thumbMarkup}
             </div>
         </a>
-        <button type="button" class="wuas-mag-save-btn${isSaved ? " is-saved" : ""}" data-save-article-id="${escapeHtml(art.id)}" aria-pressed="${isSaved ? "true" : "false"}" aria-label="${isSaved ? "സേവ് ചെയ്തത് നീക്കം ചെയ്യുക" : "ലേഖനം സേവ് ചെയ്യുക"}">
+        <button type="button" class="wuas-mag-save-btn${isSaved ? " is-saved" : ""}" data-save-article-id="${escapeHtml(art.id)}" aria-pressed="${isSaved ? "true" : "false"}" aria-label="${isSaved ? "Remove bookmark" : "Save article"}">
             ${renderBookmarkIconSvg(isSaved)}
         </button>
     </article>`;
+}
+
+function buildTopicGroupSection(topicKey, topicTitle, topicItems, savedSet, expanded) {
+    if (!topicItems.length) return "";
+    // Featured article: explicit featuredInTopic flag first, otherwise automatic fallback to first item
+    const featuredIdx = topicItems.findIndex(item => item.featuredInTopic === true);
+    const ordered = featuredIdx > 0
+        ? [topicItems[featuredIdx], ...topicItems.slice(0, featuredIdx), ...topicItems.slice(featuredIdx + 1)]
+        : [...topicItems];
+
+    const initialLimit = 4;
+    const visible = expanded ? ordered : ordered.slice(0, initialLimit);
+    const featured = visible[0];
+    const rest = visible.slice(1);
+    const remaining = ordered.length - initialLimit;
+
+    return `
+    <section class="wuas-topic-group" data-topic-group="${escapeHtml(topicKey)}">
+        <div class="wuas-topic-group-head">
+            <h2 class="wuas-topic-group-title">${escapeHtml(topicTitle)}</h2>
+        </div>
+        ${buildFeaturedTopicArticleCard(featured, savedSet)}
+        ${rest.length > 0 ? `<div class="wuas-mag-list">${rest.map(art => buildMagazineArticleRow(art, savedSet)).join("")}</div>` : ""}
+        ${ordered.length > initialLimit
+            ? `<div class="wuas-topic-more-wrap">
+                   <button type="button" class="wuas-load-more-btn" data-toggle-topic="${escapeHtml(topicKey)}">${expanded ? "Show less" : `Show more (${remaining})`}</button>
+               </div>`
+            : ""}
+    </section>`;
 }
 
 function renderWuasSectionFeed(container, kind) {
@@ -3150,79 +3227,62 @@ function renderWuasSectionFeed(container, kind) {
     const items = getWuasSectionItems("ARTICLES_ALL", allArticles);
 
     let html = `
-    <div class="wuas-section-header">
-        <div class="min-w-0">
-            <h1 class="wuas-section-title">ലേഖനങ്ങൾ</h1>
-            <p class="wuas-section-sub tabular-nums">തിരഞ്ഞെടുത്ത പഠനങ്ങളും ചിന്തകളും${items.length > 0 ? ` · ${items.length}` : ""}</p>
-        </div>
-        <button type="button" class="show-all-home-btn wuas-back-btn">&larr; Home</button>
+    <div class="wuas-section-header wuas-section-header--centered">
+        <h1 class="wuas-section-title">Articles</h1>
     </div>`;
 
     if (items.length === 0) {
         html += `
         <div class="wuas-empty-state">
-            <h2 class="wuas-empty-title">ലേഖനങ്ങൾ ഉടൻ ലഭ്യമാകും</h2>
-            <p class="wuas-empty-body">പ്രസിദ്ധീകരിച്ച ലേഖനങ്ങൾ ഇവിടെ കാണാം.</p>
+            <h2 class="wuas-empty-title">No articles published yet</h2>
+            <p class="wuas-empty-body">Published articles will appear here.</p>
             <div class="flex flex-wrap items-center justify-center gap-2.5 pt-2">
-                <button type="button" data-empty-nav="BOOKS" class="wuas-empty-btn wuas-empty-btn--primary">പുസ്തകങ്ങൾ</button>
-                <button type="button" data-empty-nav="DARSES" class="wuas-empty-btn">ദർസുകൾ</button>
+                <button type="button" data-empty-nav="BOOKS" class="wuas-empty-btn wuas-empty-btn--primary">Books</button>
+                <button type="button" data-empty-nav="DARSES" class="wuas-empty-btn">Darses</button>
             </div>
         </div>`;
         container.innerHTML = html;
-        container.querySelectorAll(".show-all-home-btn").forEach(btn => btn.addEventListener("click", () => switchToCategory("ALL")));
         container.querySelectorAll("[data-empty-nav]").forEach(btn => btn.addEventListener("click", () => switchToCategory(btn.dataset.emptyNav)));
         return;
     }
 
-    const catSet = new Set();
+    const catSet = new Map();
     items.forEach(item => {
         const rawCat = String(item.category || "").trim();
-        if (rawCat) catSet.add(normalizeCategoryName(rawCat));
+        if (!rawCat) return;
+        const norm = normalizeCategoryName(rawCat);
+        const key = slugifyCategory(norm) || norm.toLowerCase();
+        if (key && !catSet.has(key)) {
+            catSet.set(key, { key, raw: norm, label: categoryLabel(norm) });
+        }
     });
-    const categories = Array.from(catSet).filter(Boolean);
+    const categories = Array.from(catSet.values());
+
+    if (articlesUiState.activeChip !== "__ALL__" && !catSet.has(articlesUiState.activeChip)) {
+        articlesUiState.activeChip = "__ALL__";
+    }
 
     html += `
     <div class="wuas-dars-controls">
         <div class="wuas-dars-search-wrap">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
-            <input type="search" id="wuas-articles-search" class="wuas-dars-search-input" placeholder="ലേഖനങ്ങൾ തിരയുക..." value="${escapeHtml(articlesUiState.search)}" aria-label="Search articles">
+            <input type="search" id="wuas-articles-search" class="wuas-dars-search-input" placeholder="Search articles..." value="${escapeHtml(articlesUiState.search)}" aria-label="Search articles">
         </div>
         ${categories.length > 0
             ? `<div class="wuas-cat-chips" role="tablist" aria-label="Article categories">
-                   <button type="button" class="wuas-cat-chip${articlesUiState.activeChip === "__ALL__" ? " is-active" : ""}" data-art-chip="__ALL__" role="tab" aria-selected="${articlesUiState.activeChip === "__ALL__" ? "true" : "false"}">എല്ലാം</button>
-                   ${categories.map(cat => `<button type="button" class="wuas-cat-chip${articlesUiState.activeChip === cat ? " is-active" : ""}" data-art-chip="${escapeHtml(cat)}" role="tab" aria-selected="${articlesUiState.activeChip === cat ? "true" : "false"}">${escapeHtml(categoryLabel(cat))}</button>`).join("")}
+                   <button type="button" class="wuas-cat-chip${articlesUiState.activeChip === "__ALL__" ? " is-active" : ""}" data-art-chip="__ALL__" role="tab" aria-selected="${articlesUiState.activeChip === "__ALL__" ? "true" : "false"}">All</button>
+                   ${categories.map(cat => `<button type="button" class="wuas-cat-chip${articlesUiState.activeChip === cat.key ? " is-active" : ""}" data-art-chip="${escapeHtml(cat.key)}" role="tab" aria-selected="${articlesUiState.activeChip === cat.key ? "true" : "false"}">${escapeHtml(cat.label)}</button>`).join("")}
                </div>`
             : ""}
     </div>
-    <div id="wuas-articles-list" class="wuas-mag-list"></div>
-    <div id="wuas-articles-more-wrap" class="wuas-load-more-wrap"></div>`;
+    <div id="wuas-articles-list" class="wuas-topic-groups-wrap"></div>`;
 
     container.innerHTML = html;
 
     const listEl = container.querySelector("#wuas-articles-list");
-    const moreWrap = container.querySelector("#wuas-articles-more-wrap");
     const searchInput = container.querySelector("#wuas-articles-search");
 
-    function paintArticles() {
-        const savedSet = new Set(readSavedArticleIds());
-        const q = (articlesUiState.search || "").trim().toLowerCase();
-        const filtered = items.filter(it => {
-            if (articlesUiState.activeChip !== "__ALL__" && normalizeCategoryName(it.category || "") !== articlesUiState.activeChip) {
-                return false;
-            }
-            if (!q) return true;
-            return `${it.title || ""} ${it.author || ""} ${it.category || ""} ${it.excerpt || ""}`.toLowerCase().includes(q);
-        });
-
-        if (filtered.length === 0) {
-            listEl.innerHTML = `<div class="wuas-empty-inline">ഈ വിഭാഗത്തിൽ ലേഖനങ്ങൾ ലഭ്യമല്ല.</div>`;
-            moreWrap.innerHTML = "";
-            return;
-        }
-
-        const visible = filtered.slice(0, articlesUiState.visibleCount);
-        listEl.innerHTML = visible.map(art => buildMagazineArticleRow(art, savedSet)).join("");
-
+    function bindArticleListEvents() {
         listEl.querySelectorAll("[data-save-article-id]").forEach(btn => {
             btn.addEventListener("click", (e) => {
                 e.preventDefault();
@@ -3231,22 +3291,65 @@ function renderWuasSectionFeed(container, kind) {
                 const savedNow = toggleSavedArticleId(artId);
                 btn.classList.toggle("is-saved", savedNow);
                 btn.setAttribute("aria-pressed", savedNow ? "true" : "false");
-                btn.setAttribute("aria-label", savedNow ? "സേവ് ചെയ്തത് നീക്കം ചെയ്യുക" : "ലേഖനം സേവ് ചെയ്യുക");
+                btn.setAttribute("aria-label", savedNow ? "Remove bookmark" : "Save article");
                 btn.innerHTML = renderBookmarkIconSvg(savedNow);
             });
         });
 
-        if (filtered.length > visible.length) {
-            const remaining = filtered.length - visible.length;
-            moreWrap.innerHTML = `<button type="button" class="wuas-load-more-btn" id="wuas-articles-load-more">കൂടുതൽ കാണുക (${remaining})</button>`;
-            moreWrap.querySelector("#wuas-articles-load-more")?.addEventListener("click", () => {
-                articlesUiState.visibleCount += ARTICLES_PAGE_SIZE;
+        listEl.querySelectorAll("[data-toggle-topic]").forEach(btn => {
+            btn.addEventListener("click", () => {
+                const key = btn.dataset.toggleTopic;
+                if (articlesUiState.expandedTopics.has(key)) {
+                    articlesUiState.expandedTopics.delete(key);
+                } else {
+                    articlesUiState.expandedTopics.add(key);
+                }
                 paintArticles();
             });
-        } else {
-            moreWrap.innerHTML = "";
+        });
+    }
+
+    function paintArticles() {
+        const savedSet = new Set(readSavedArticleIds());
+        const q = (articlesUiState.search || "").trim().toLowerCase();
+        const filtered = items.filter(it => {
+            const norm = normalizeCategoryName(it.category || "");
+            const catKey = slugifyCategory(norm) || norm.toLowerCase();
+            if (articlesUiState.activeChip !== "__ALL__" && catKey !== articlesUiState.activeChip) {
+                return false;
+            }
+            if (!q) return true;
+            return `${it.title || ""} ${it.author || ""} ${it.category || ""} ${it.excerpt || ""}`.toLowerCase().includes(q);
+        });
+
+        if (filtered.length === 0) {
+            listEl.innerHTML = `<div class="wuas-empty-inline">No articles found in this category.</div>`;
+            return;
         }
 
+        if (articlesUiState.activeChip === "__ALL__" && !q) {
+            const groups = new Map();
+            filtered.forEach(art => {
+                const norm = normalizeCategoryName(art.category || "Articles");
+                const key = slugifyCategory(norm) || norm.toLowerCase() || "articles";
+                const label = categoryLabel(norm) || "Articles";
+                if (!groups.has(key)) {
+                    groups.set(key, { key, label, items: [] });
+                }
+                groups.get(key).items.push(art);
+            });
+            listEl.innerHTML = Array.from(groups.values())
+                .map(group => buildTopicGroupSection(group.key, group.label, group.items, savedSet, articlesUiState.expandedTopics.has(group.key)))
+                .join("");
+        } else {
+            const groupKey = articlesUiState.activeChip === "__ALL__" ? "__search__" : articlesUiState.activeChip;
+            const groupLabel = articlesUiState.activeChip === "__ALL__"
+                ? "Results"
+                : (catSet.get(articlesUiState.activeChip)?.label || categoryLabel(articlesUiState.activeChip));
+            listEl.innerHTML = buildTopicGroupSection(groupKey, groupLabel, filtered, savedSet, articlesUiState.expandedTopics.has(groupKey));
+        }
+
+        bindArticleListEvents();
         if (typeof scanImages === "function") scanImages(listEl);
     }
 
@@ -3255,7 +3358,6 @@ function renderWuasSectionFeed(container, kind) {
     if (searchInput) {
         searchInput.addEventListener("input", () => {
             articlesUiState.search = searchInput.value;
-            articlesUiState.visibleCount = ARTICLES_PAGE_SIZE;
             paintArticles();
         });
     }
@@ -3263,7 +3365,6 @@ function renderWuasSectionFeed(container, kind) {
     container.querySelectorAll("[data-art-chip]").forEach(chip => {
         chip.addEventListener("click", () => {
             articlesUiState.activeChip = chip.dataset.artChip;
-            articlesUiState.visibleCount = ARTICLES_PAGE_SIZE;
             container.querySelectorAll("[data-art-chip]").forEach(c => {
                 const active = c === chip;
                 c.classList.toggle("is-active", active);
@@ -3271,10 +3372,6 @@ function renderWuasSectionFeed(container, kind) {
             });
             paintArticles();
         });
-    });
-
-    container.querySelectorAll(".show-all-home-btn").forEach(btn => {
-        btn.addEventListener("click", () => switchToCategory("ALL"));
     });
 }
 
@@ -4518,33 +4615,80 @@ function renderBooksCategoryFeed(container) {
     const bookCovers = getBookCoverItems(allArticles.filter(isPubliclyPublished));
 
     let html = `
-    <div class="wuas-section-header">
-        <div class="min-w-0">
-            <h1 class="wuas-section-title">പുസ്തകങ്ങൾ</h1>
-            <p class="wuas-section-sub tabular-nums">പ്രത്യേക പതിപ്പുകളും വാല്യങ്ങളും${bookCovers.length > 0 ? ` · ${bookCovers.length}` : ""}</p>
-        </div>
-        <button type="button" class="show-all-home-btn wuas-back-btn">&larr; Home</button>
+    <div class="wuas-section-header wuas-section-header--centered">
+        <h1 class="wuas-section-title">Books</h1>
     </div>`;
 
     if (bookCovers.length === 0) {
         html += `
         <div class="wuas-empty-state">
-            <h2 class="wuas-empty-title">നിലവിൽ പുസ്തകങ്ങളൊന്നും പ്രസിദ്ധീകരിച്ചിട്ടില്ല</h2>
-            <p class="wuas-empty-body">പുതിയ പതിപ്പുകൾ ഉടൻ ഇവിടെ ലഭ്യമാകും.</p>
+            <h2 class="wuas-empty-title">No books published yet</h2>
+            <p class="wuas-empty-body">New editions will appear here once published.</p>
         </div>`;
+        container.innerHTML = html;
+        return;
+    }
+
+    const isBookPremium = (book) => Boolean(
+        book.type === 'premium' ||
+        book.bookType === 'premium' ||
+        book.accessType === 'premium' ||
+        book.isPremium === true ||
+        book.category === 'Premium Book' ||
+        (typeof book.category === 'string' && book.category.toLowerCase().includes('premium'))
+    );
+    const hasFree = bookCovers.some(b => {
+        const p = Number(b.price);
+        return !isBookPremium(b) || !(!isNaN(p) && p > 0);
+    });
+    const hasPremium = bookCovers.some(b => isBookPremium(b));
+    const tagSet = new Set();
+    bookCovers.forEach(b => {
+        const rawCat = String(b.category || "").trim();
+        if (rawCat && !/^books?$/i.test(rawCat) && !/^premium\s+book$/i.test(rawCat)) {
+            tagSet.add(formatDisplayPillLabel(rawCat));
+        }
+    });
+    const bookFilters = [
+        { key: "__ALL__", label: "All" },
+        ...(hasFree ? [{ key: "__FREE__", label: "Free" }] : []),
+        ...(hasPremium ? [{ key: "__PREMIUM__", label: "Premium" }] : []),
+        ...Array.from(tagSet).map(t => ({ key: `cat:${t.toLowerCase()}`, label: t }))
+    ];
+    if (!bookFilters.some(f => f.key === booksUiState.activeChip)) {
+        booksUiState.activeChip = "__ALL__";
+    }
+
+    const filteredBooks = bookCovers.filter(book => {
+        if (booksUiState.activeChip === "__ALL__") return true;
+        const prem = isBookPremium(book);
+        const rawPrice = Number(book.price);
+        const price = !isNaN(rawPrice) && rawPrice > 0 ? rawPrice : (prem ? 49 : 0);
+        const isFree = !prem || price === 0;
+        if (booksUiState.activeChip === "__FREE__") return isFree;
+        if (booksUiState.activeChip === "__PREMIUM__") return !isFree;
+        if (booksUiState.activeChip.startsWith("cat:")) {
+            const target = booksUiState.activeChip.slice(4);
+            return String(book.category || "").trim().toLowerCase() === target;
+        }
+        return true;
+    });
+
+    html += `
+    <div class="wuas-dars-controls">
+        <div class="wuas-cat-chips" role="tablist" aria-label="Filter books">
+            ${bookFilters.map(f => `<button type="button" class="wuas-cat-chip${booksUiState.activeChip === f.key ? " is-active" : ""}" data-book-chip="${escapeHtml(f.key)}" role="tab" aria-selected="${booksUiState.activeChip === f.key ? "true" : "false"}">${escapeHtml(f.label)}</button>`).join("")}
+        </div>
+    </div>`;
+
+    if (filteredBooks.length === 0) {
+        html += `<div class="wuas-empty-inline">No books found in this category.</div>`;
     } else {
         html += `
         <div class="wuas-books-grid">
-            ${bookCovers.map((book, index) => {
+            ${filteredBooks.map((book, index) => {
                 const cleanTitle = stripMarkdown(book.title);
-                const isPremium = Boolean(
-                    book.type === 'premium' ||
-                    book.bookType === 'premium' ||
-                    book.accessType === 'premium' ||
-                    book.isPremium === true ||
-                    book.category === 'Premium Book' ||
-                    (typeof book.category === 'string' && book.category.toLowerCase().includes('premium'))
-                );
+                const isPremium = isBookPremium(book);
                 const rawPrice = Number(book.price);
                 const price = !isNaN(rawPrice) && rawPrice > 0 ? rawPrice : (isPremium ? 49 : 0);
                 const isFree = !isPremium || price === 0;
@@ -4582,10 +4726,14 @@ function renderBooksCategoryFeed(container) {
 
     container.innerHTML = html;
 
-    const showAllBtn = container.querySelector(".show-all-home-btn");
-    if (showAllBtn) {
-        showAllBtn.addEventListener("click", () => switchToCategory("ALL"));
-    }
+    container.querySelectorAll("[data-book-chip]").forEach(chip => {
+        chip.addEventListener("click", () => {
+            booksUiState.activeChip = chip.dataset.bookChip;
+            renderBooksCategoryFeed(container);
+        });
+    });
+
+    if (typeof scanImages === "function") scanImages(container);
 }
 
 // ========================================================

@@ -101,6 +101,28 @@ export function buildDarsFolderId(title, existingIds = new Set()) {
     return candidate;
 }
 
+function toTimestampMs(val) {
+    if (!val) return 0;
+    if (typeof val === "number" && Number.isFinite(val)) return val;
+    if (typeof val?.toMillis === "function") {
+        const ms = val.toMillis();
+        return Number.isFinite(ms) ? ms : 0;
+    }
+    if (typeof val?.seconds === "number" && Number.isFinite(val.seconds)) {
+        return val.seconds * 1000;
+    }
+    const parsed = Date.parse(String(val));
+    return Number.isFinite(parsed) ? parsed : 0;
+}
+
+function getEffectiveSortOrder(item) {
+    if (!item || item.sortOrderSet === false) return Number.POSITIVE_INFINITY;
+    const raw = item.order;
+    if (raw === undefined || raw === null || raw === "") return Number.POSITIVE_INFINITY;
+    const num = Number(raw);
+    return Number.isFinite(num) ? num : Number.POSITIVE_INFINITY;
+}
+
 export function normalizeDarsFolder(rawDoc, docId = "") {
     if (!rawDoc || typeof rawDoc !== "object") return null;
     const id = String(docId || rawDoc.id || "").trim();
@@ -109,7 +131,8 @@ export function normalizeDarsFolder(rawDoc, docId = "") {
     if (!title) return null;
     const rawCover = String(rawDoc.coverUrl || "").trim();
     const coverCandidate = rawCover ? sanitizeHttpsUrl(sanitizeImageUrl(rawCover)) : "";
-    const orderNum = Number(rawDoc.order);
+    const hasExplicitOrder = rawDoc.order !== undefined && rawDoc.order !== null && rawDoc.order !== "" && Number.isFinite(Number(rawDoc.order));
+    const orderNum = hasExplicitOrder ? Number(rawDoc.order) : 0;
     const countNum = Number(rawDoc.classCount);
     const status = rawDoc.status === "draft" ? "draft" : "published";
     return {
@@ -120,7 +143,8 @@ export function normalizeDarsFolder(rawDoc, docId = "") {
         coverUrl: coverCandidate && !/^data:/i.test(coverCandidate) ? coverCandidate : "",
         accentColor: sanitizeColor(rawDoc.accentColor || "", "#0B6E8A"),
         status,
-        order: Number.isFinite(orderNum) ? orderNum : 0,
+        order: orderNum,
+        sortOrderSet: hasExplicitOrder,
         classCount: Number.isFinite(countNum) && countNum >= 0 ? countNum : 0,
         updatedAt: rawDoc.updatedAt || null,
         createdAt: rawDoc.createdAt || null
@@ -138,7 +162,8 @@ export function normalizeDarsClass(rawDoc, docId = "") {
     const yt = parseYouTubeUrl(url);
     const detected = detectMediaLinkType(url);
     const linkType = detected || (rawDoc.linkType === "youtube" || rawDoc.linkType === "telegram" ? rawDoc.linkType : "link");
-    const orderNum = Number(rawDoc.order);
+    const hasExplicitOrder = rawDoc.order !== undefined && rawDoc.order !== null && rawDoc.order !== "" && Number.isFinite(Number(rawDoc.order));
+    const orderNum = hasExplicitOrder ? Number(rawDoc.order) : 0;
     const status = rawDoc.status === "draft" ? "draft" : "published";
     return {
         id,
@@ -150,7 +175,8 @@ export function normalizeDarsClass(rawDoc, docId = "") {
         videoId: yt.valid ? (yt.videoId || "") : "",
         playlistId: yt.valid ? (yt.playlistId || "") : "",
         status,
-        order: Number.isFinite(orderNum) ? orderNum : 0,
+        order: orderNum,
+        sortOrderSet: hasExplicitOrder,
         updatedAt: rawDoc.updatedAt || null,
         createdAt: rawDoc.createdAt || null
     };
@@ -158,16 +184,24 @@ export function normalizeDarsClass(rawDoc, docId = "") {
 
 export function sortDarsFolders(folders = []) {
     return [...folders].sort((a, b) => {
-        const orderDiff = (Number(a.order) || 0) - (Number(b.order) || 0);
-        if (orderDiff !== 0) return orderDiff;
+        const aOrder = getEffectiveSortOrder(a);
+        const bOrder = getEffectiveSortOrder(b);
+        if (aOrder !== bOrder) return aOrder - bOrder;
+        const aTime = toTimestampMs(a.createdAt);
+        const bTime = toTimestampMs(b.createdAt);
+        if (aTime !== bTime && aTime > 0 && bTime > 0) return aTime - bTime;
         return String(a.title || "").localeCompare(String(b.title || ""), undefined, { sensitivity: "base" });
     });
 }
 
 export function sortDarsClasses(classes = []) {
     return [...classes].sort((a, b) => {
-        const orderDiff = (Number(a.order) || 0) - (Number(b.order) || 0);
-        if (orderDiff !== 0) return orderDiff;
+        const aOrder = getEffectiveSortOrder(a);
+        const bOrder = getEffectiveSortOrder(b);
+        if (aOrder !== bOrder) return aOrder - bOrder;
+        const aTime = toTimestampMs(a.createdAt);
+        const bTime = toTimestampMs(b.createdAt);
+        if (aTime !== bTime && aTime > 0 && bTime > 0) return aTime - bTime;
         return String(a.title || "").localeCompare(String(b.title || ""), undefined, { sensitivity: "base" });
     });
 }

@@ -74,8 +74,8 @@ export async function initVideosAdmin(root) {
                         <svg class="w-6 h-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="4.5" width="19" height="15" rx="3.5"/><path d="m10 9.5 5 2.5-5 2.5v-5Z" fill="currentColor" stroke="none"/></svg>
                     </div>
                     <div>
-                        <h2 class="text-xl font-black text-[#0F172A] dark:text-white">വീഡിയോകൾ (Videos Manager)</h2>
-                        <p class="text-xs text-slate-500 dark:text-slate-400">Add YouTube videos &amp; playlists. Public page opens them in the in-app player sheet.</p>
+                        <h2 class="text-xl font-black text-[#0F172A] dark:text-white">Videos Manager</h2>
+                        <p class="text-xs text-slate-500 dark:text-slate-400">Add YouTube videos &amp; playlists. Set manual Order (1, 2, 3…) to keep series parts in sequence.</p>
                     </div>
                 </div>
                 <div class="flex items-center gap-2">
@@ -96,7 +96,7 @@ export async function initVideosAdmin(root) {
                 </div>
 
                 <div class="flex items-center justify-between gap-3 flex-wrap">
-                    <h3 id="video-form-heading" class="text-sm font-black text-[#0F172A] dark:text-white">പുതിയ വീഡിയോ (Add Video)</h3>
+                    <h3 id="video-form-heading" class="text-sm font-black text-[#0F172A] dark:text-white">Add Video</h3>
                     <label class="inline-flex items-center gap-2 text-xs font-bold text-slate-700 dark:text-slate-300 cursor-pointer">
                         <span>Status:</span>
                         <select id="video-status" class="px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white dark:bg-[#0F172A] text-xs font-bold">
@@ -134,8 +134,9 @@ export async function initVideosAdmin(root) {
                         <input type="text" id="video-title-input" maxlength="${MAX_MEDIA_TITLE_LEN}" required placeholder="Video title" class="w-full min-h-[44px] px-3.5 rounded-xl border border-slate-300 bg-white dark:bg-[#0F172A] text-sm font-semibold text-[#0F172A] dark:text-white focus:border-[#0B6E8A] outline-none">
                     </label>
                     <label class="block space-y-1 text-xs font-bold text-slate-700 dark:text-slate-300">
-                        <span>Channel / Speaker (Optional)</span>
-                        <input type="text" id="video-channel-input" maxlength="${MAX_MEDIA_CHANNEL_LEN}" placeholder="Channel name" class="w-full min-h-[44px] px-3.5 rounded-xl border border-slate-300 bg-white dark:bg-[#0F172A] text-xs font-medium text-[#0F172A] dark:text-white focus:border-[#0B6E8A] outline-none">
+                        <span>Category / Channel (Filter Pill)</span>
+                        <input type="text" id="video-channel-input" list="video-topic-suggestions" maxlength="${MAX_MEDIA_CHANNEL_LEN}" placeholder="e.g. Study, Islamic History, Speaker" class="w-full min-h-[44px] px-3.5 rounded-xl border border-slate-300 bg-white dark:bg-[#0F172A] text-xs font-medium text-[#0F172A] dark:text-white focus:border-[#0B6E8A] outline-none">
+                        <datalist id="video-topic-suggestions"></datalist>
                     </label>
                     <div class="grid grid-cols-2 gap-3">
                         <label class="block space-y-1 text-xs font-bold text-slate-700 dark:text-slate-300">
@@ -188,6 +189,8 @@ export async function initVideosAdmin(root) {
                 </select>
             </div>
 
+            <div id="videos-sort-preview" class="hidden rounded-2xl bg-sky-50/70 dark:bg-white/5 border border-sky-200/80 dark:border-white/10 px-4 py-2.5 text-xs text-slate-700 dark:text-slate-200"></div>
+
             <!-- List -->
             <div id="videos-admin-list" class="space-y-3"></div>
         </div>
@@ -213,6 +216,8 @@ export async function initVideosAdmin(root) {
     const previewTitle = root.querySelector("#video-preview-title");
     const previewChannel = root.querySelector("#video-preview-channel");
     const listEl = root.querySelector("#videos-admin-list");
+    const sortPreviewEl = root.querySelector("#videos-sort-preview");
+    const topicSuggestionsEl = root.querySelector("#video-topic-suggestions");
     const searchInput = root.querySelector("#videos-admin-search");
     const filterSelect = root.querySelector("#videos-admin-filter");
 
@@ -231,6 +236,42 @@ export async function initVideosAdmin(root) {
         countEl.textContent = `${items.length} Video${items.length === 1 ? "" : "s"}`;
         const badge = document.getElementById("tab-videos-badge");
         if (badge) badge.textContent = String(items.length);
+    }
+
+    async function refreshTopicSuggestions() {
+        if (!topicSuggestionsEl) return;
+        const values = new Set();
+        items.forEach((v) => {
+            const ch = String(v.channel || "").trim();
+            if (ch) values.add(ch);
+        });
+        try {
+            const mod = await import("./js/category-store.js");
+            const cats = await mod.getCategories({ forceRefresh: false });
+            (cats || []).forEach((c) => {
+                if (c?.name && !/book/i.test(c.name)) values.add(c.name);
+            });
+        } catch (_) {}
+        topicSuggestionsEl.innerHTML = Array.from(values)
+            .sort((a, b) => a.localeCompare(b))
+            .map((label) => `<option value="${escapeHtml(label)}"></option>`)
+            .join("");
+    }
+
+    function renderSortPreview() {
+        if (!sortPreviewEl) return;
+        if (items.length === 0) {
+            sortPreviewEl.classList.add("hidden");
+            sortPreviewEl.innerHTML = "";
+            return;
+        }
+        const preview = items.slice(0, 8).map((v, idx) => {
+            const ord = v.sortOrderSet && Number(v.order) > 0 ? Number(v.order) : (idx + 1);
+            return `<span class="inline-flex items-center gap-1 font-semibold"><span class="text-[#0B6E8A] tabular-nums">${ord}.</span><span>${escapeHtml(v.title)}</span></span>`;
+        }).join(`<span class="text-slate-400 mx-1">→</span>`);
+        const extra = items.length > 8 ? ` <span class="text-slate-500 font-medium">+${items.length - 8} more</span>` : "";
+        sortPreviewEl.innerHTML = `<span class="font-bold text-slate-500 uppercase tracking-wider text-[10px] mr-2">Public order:</span>${preview}${extra}`;
+        sortPreviewEl.classList.remove("hidden");
     }
 
     function updatePreview(meta) {
@@ -260,7 +301,7 @@ export async function initVideosAdmin(root) {
         statusSelect.value = "published";
         orderInput.value = String(items.length + 1);
         editBanner.classList.add("hidden");
-        formHeading.textContent = "പുതിയ വീഡിയോ (Add Video)";
+        formHeading.textContent = "Add Video";
         saveBtn.textContent = "Save Video";
         previewCard.classList.add("hidden");
     }
@@ -279,6 +320,7 @@ export async function initVideosAdmin(root) {
         try {
             items = sortVideoItems(await fetchVideos({ forceRefresh: true, includeDrafts: true }));
             updateBadge();
+            void refreshTopicSuggestions();
             if (!editingId) orderInput.value = String(items.length + 1);
             renderList();
         } catch (err) {
@@ -288,6 +330,7 @@ export async function initVideosAdmin(root) {
     }
 
     function renderList() {
+        renderSortPreview();
         const q = searchTerm.trim().toLowerCase();
         const filtered = items.filter((v) => {
             if (filterStatus !== "all" && v.status !== filterStatus) return false;
@@ -304,6 +347,7 @@ export async function initVideosAdmin(root) {
             const globalIdx = items.findIndex((it) => it.id === v.id);
             const canUp = globalIdx > 0;
             const canDown = globalIdx >= 0 && globalIdx < items.length - 1;
+            const orderVal = Number.isFinite(Number(v.order)) && Number(v.order) > 0 ? Number(v.order) : (globalIdx + 1);
             const thumb = v.thumbnailUrl || (v.videoId ? `https://i.ytimg.com/vi/${v.videoId}/hqdefault.jpg` : "");
             const isPub = v.status === "published";
             return `
@@ -316,13 +360,18 @@ export async function initVideosAdmin(root) {
                 </div>
                 <div class="min-w-0 flex-1 space-y-1">
                     <div class="flex items-center gap-2 flex-wrap">
+                        <span class="px-2 py-0.5 rounded-md bg-slate-100 text-slate-800 text-[10px] font-bold tabular-nums">Order #${orderVal}</span>
                         <span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${isPub ? "bg-emerald-100 text-emerald-800" : "bg-amber-100 text-amber-800"}">${isPub ? "Published" : "Draft"}</span>
-                        <span class="text-[10px] text-slate-500 font-bold tabular-nums">#${globalIdx + 1}</span>
                     </div>
                     <h4 class="text-sm font-bold text-[#0F172A] dark:text-white line-clamp-2">${escapeHtml(v.title)}</h4>
                     ${v.channel ? `<p class="text-xs text-slate-500 truncate">${escapeHtml(v.channel)}</p>` : ""}
                 </div>
                 <div class="flex flex-wrap items-center gap-1.5 shrink-0">
+                    <label class="inline-flex items-center gap-1 text-[10px] font-bold text-slate-500">
+                        <span class="sr-only">Order number</span>
+                        <input type="number" min="0" step="1" data-v-order-input="${escapeHtml(v.id)}" value="${orderVal}" class="w-16 min-h-[40px] px-2 rounded-xl border border-slate-200 bg-slate-50 text-xs font-bold tabular-nums text-center">
+                        <button type="button" data-v-order-save="${escapeHtml(v.id)}" class="min-h-[40px] px-2.5 rounded-xl border border-slate-200 bg-white text-[11px] font-bold text-[#0B6E8A] cursor-pointer">Set</button>
+                    </label>
                     <button type="button" data-v-move="up" data-v-id="${escapeHtml(v.id)}" ${canUp ? "" : "disabled"} aria-label="Move up" class="w-11 h-11 rounded-xl border border-slate-200 bg-slate-50 text-slate-700 disabled:opacity-40 cursor-pointer inline-flex items-center justify-center font-bold">↑</button>
                     <button type="button" data-v-move="down" data-v-id="${escapeHtml(v.id)}" ${canDown ? "" : "disabled"} aria-label="Move down" class="w-11 h-11 rounded-xl border border-slate-200 bg-slate-50 text-slate-700 disabled:opacity-40 cursor-pointer inline-flex items-center justify-center font-bold">↓</button>
                     <button type="button" data-v-toggle="${escapeHtml(v.id)}" class="min-h-[44px] px-3 rounded-xl border border-slate-200 text-xs font-bold cursor-pointer ${isPub ? "text-amber-700 hover:bg-amber-50" : "text-emerald-700 hover:bg-emerald-50"}">${isPub ? "Unpublish" : "Publish"}</button>
@@ -331,6 +380,29 @@ export async function initVideosAdmin(root) {
                 </div>
             </div>`;
         }).join("");
+
+        listEl.querySelectorAll("[data-v-order-save]").forEach((btn) => {
+            btn.addEventListener("click", async () => {
+                const v = items.find((it) => it.id === btn.dataset.vOrderSave);
+                const input = listEl.querySelector(`[data-v-order-input="${CSS.escape(btn.dataset.vOrderSave)}"]`);
+                if (!v || !input) return;
+                const nextOrder = Math.max(0, Math.round(Number(input.value) || 0));
+                try {
+                    await updateDoc(doc(db, VIDEO_ITEMS_COLLECTION, v.id), {
+                        order: nextOrder,
+                        updatedAt: serverTimestamp()
+                    });
+                    v.order = nextOrder;
+                    v.sortOrderSet = true;
+                    items = sortVideoItems(items);
+                    clearVideosCache();
+                    renderList();
+                    showStatus(`Order for "${v.title}" set to #${nextOrder}.`, "success");
+                } catch (err) {
+                    showStatus(getAdminWriteErrorMessage(err, "Failed to update video order."), "error");
+                }
+            });
+        });
 
         listEl.querySelectorAll("[data-v-move]").forEach((btn) => {
             btn.addEventListener("click", async () => {
