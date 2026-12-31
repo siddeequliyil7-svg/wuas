@@ -86,7 +86,7 @@ function scheduleDeferredBootModules() {
 void syncReadingBg();
 
 /* ═══════════ Pre-bundled Fallback Data for 100% Uptime & Smooth Load ═══════════ */
-const CACHE_KEY = 'nuqtha_cached_articles_v16';
+const CACHE_KEY = 'nuqtha_cached_articles_v17';
 let appDataPromise;
 let lastRenderedFeedSignature = "";
 let bannerAutoPlayTimer = null;
@@ -221,6 +221,8 @@ try {
     localStorage.removeItem('nuqtha_cached_articles_v10');
     sessionStorage.removeItem('nuqtha_cached_articles_v13');
     sessionStorage.removeItem('nuqtha_cached_articles_v14');
+    sessionStorage.removeItem('nuqtha_cached_articles_v16');
+    localStorage.removeItem('nuqtha_cached_articles_v16');
 
     const cachedHit = readArticlesListCache({
         allowExpired: true,
@@ -273,13 +275,9 @@ try {
     }
 } catch (e) {}
 
-// Pre-fill with normalized fallback articles & books in memory for offline safety;
-// on a cold visit we keep the initial skeleton visible until live data resolves.
-if (!Array.isArray(allArticles) || allArticles.length === 0) {
-    allArticles = [...FALLBACK_ARTICLE_ITEMS, ...FALLBACK_BOOKS].map(a => ({
-        ...normalizeArticleDoc(a, a.id),
-        _isFallback: true
-    }));
+// Do not pre-fill with hardcoded old articles from previous Firebase projects.
+if (!Array.isArray(allArticles)) {
+    allArticles = [];
 }
 
 let siteAuthorsMap = null;
@@ -1821,11 +1819,8 @@ export function initAppData() {
         setTimeout(() => refreshAuthorsInBackground(), 1800);
     })().catch(error => {
         console.error("[NUQTHA App] Could not load articles and books.", error);
-        if (allArticles.length === 0) {
-            allArticles = [
-                ...deduplicateHomeArticles(FALLBACK_ARTICLE_ITEMS.map(article => ({ ...normalizeArticleDoc(article, article.id), _isFallback: true }))),
-                ...FALLBACK_BOOKS.map(book => ({ ...normalizeArticleDoc(book, book.id), _isFallback: true }))
-            ];
+        if (!Array.isArray(allArticles)) {
+            allArticles = [];
         }
         if (!siteCategories.length) {
             siteCategories = getCachedCategories();
@@ -3383,12 +3378,7 @@ function renderHomeFeed(container) {
     const darsItems = getWuasSectionItems("DARSES", allArticles);
 
     if (regularArticles.length === 0 && bookCovers.length === 0) {
-        allArticles = [...FALLBACK_ARTICLE_ITEMS, ...FALLBACK_BOOKS].map(a => ({
-            ...normalizeArticleDoc(a, a.id),
-            _isFallback: true
-        }));
-        renderHomeFeed(container);
-        return;
+        allArticles = Array.isArray(allArticles) ? allArticles : [];
     }
 
     const comparePriority = (a, b) => {

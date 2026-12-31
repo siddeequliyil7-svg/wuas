@@ -629,8 +629,8 @@ export async function fetchPublicCollections(options = {}) {
 
             let articles = articlesResult.status === "fulfilled" ? articlesResult.value : [];
             let books = booksResult.status === "fulfilled" ? booksResult.value : [];
-            const articlesLiveSuccess = articlesResult.status === "fulfilled" && articles.length > 0 && !isSyntheticFallbackArticleCollection(articles);
-            const booksLiveSuccess = booksResult.status === "fulfilled" && books.length > 0 && !isFallbackBookCollection(books);
+            const articlesLiveSuccess = articlesResult.status === "fulfilled" && !isSyntheticFallbackArticleCollection(articles);
+            const booksLiveSuccess = booksResult.status === "fulfilled" && !isFallbackBookCollection(books);
 
             if (articlesResult.status === "rejected" && !isRateLimitError(articlesResult.reason) && !checkIsRateLimited({ scope: "normal" })) {
                 console.warn("[NUQTHA Data] Articles are unavailable; continuing with the remaining public data.", articlesResult.reason);
@@ -650,17 +650,11 @@ export async function fetchPublicCollections(options = {}) {
             let articlesFromFallback = false;
             let booksFromFallback = false;
             if (!isTestRunner) {
-                if (articles.length === 0) {
-                    articles = tagFallbackItems(FALLBACK_ARTICLE_ITEMS);
-                    articlesFromFallback = true;
-                } else if (isSyntheticFallbackArticleCollection(articles)) {
+                if (articles.length > 0 && isSyntheticFallbackArticleCollection(articles)) {
                     articles = tagFallbackItems(articles);
                     articlesFromFallback = true;
                 }
-                if (books.length === 0) {
-                    books = tagFallbackItems(FALLBACK_BOOKS);
-                    booksFromFallback = true;
-                } else if (isFallbackBookCollection(books)) {
+                if (books.length > 0 && isFallbackBookCollection(books)) {
                     books = tagFallbackItems(books);
                     booksFromFallback = true;
                 }

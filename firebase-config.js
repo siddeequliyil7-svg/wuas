@@ -34,6 +34,7 @@ import {
   checkIsRateLimited,
   markFirestoreRateLimited,
   queuedFirestoreFetch,
+  resetCachesForProjectSwitch,
   sanitizeRequestInit
 } from "./js/firestore-cache.js";
 
@@ -42,25 +43,31 @@ import {
  * Supports Vite (import.meta.env), Node/Vercel (process.env), and runtime window injection.
  */
 export function getFirebaseApiKey() {
-  const verifiedKey = "AIzaSyBTKoMKudzOtgv-BY5jlgs7dNl62S9e3HE";
+  const verifiedKey = "AIzaSyBKLQvflhUINvQk1n4BCW5fsUZiirOeh7k";
   if (typeof window !== "undefined" && window.__FIREBASE_API_KEY__) {
     return window.__FIREBASE_API_KEY__;
   }
   if (typeof window !== "undefined" && window.FIREBASE_CONFIG?.apiKey) {
     return window.FIREBASE_CONFIG.apiKey;
   }
+  if (typeof import.meta !== "undefined" && import.meta.env?.VITE_FIREBASE_API_KEY) {
+    return import.meta.env.VITE_FIREBASE_API_KEY;
+  }
   return verifiedKey;
 }
 
 export const firebaseConfig = {
   apiKey: getFirebaseApiKey(),
-  authDomain: (typeof import.meta !== "undefined" && import.meta.env?.VITE_FIREBASE_AUTH_DOMAIN) || "nuqtha-c0900.firebaseapp.com",
-  projectId: resolveFirebaseProjectId(import.meta.env?.VITE_FIREBASE_PROJECT_ID),
-  storageBucket: (typeof import.meta !== "undefined" && import.meta.env?.VITE_FIREBASE_STORAGE_BUCKET) || "nuqtha-c0900.firebasestorage.app",
-  messagingSenderId: (typeof import.meta !== "undefined" && import.meta.env?.VITE_FIREBASE_MESSAGING_SENDER_ID) || "902747954424",
-  appId: (typeof import.meta !== "undefined" && import.meta.env?.VITE_FIREBASE_APP_ID) || "1:902747954424:web:af61e4fc48033b20e1af0d",
-  measurementId: (typeof import.meta !== "undefined" && import.meta.env?.VITE_FIREBASE_MEASUREMENT_ID) || "G-W383N5EMVT"
+  authDomain: (typeof import.meta !== "undefined" && import.meta.env?.VITE_FIREBASE_AUTH_DOMAIN) || "wuas-62286.firebaseapp.com",
+  projectId: resolveFirebaseProjectId(typeof import.meta !== "undefined" ? import.meta.env?.VITE_FIREBASE_PROJECT_ID : undefined),
+  storageBucket: (typeof import.meta !== "undefined" && import.meta.env?.VITE_FIREBASE_STORAGE_BUCKET) || "wuas-62286.firebasestorage.app",
+  messagingSenderId: (typeof import.meta !== "undefined" && import.meta.env?.VITE_FIREBASE_MESSAGING_SENDER_ID) || "715285177628",
+  appId: (typeof import.meta !== "undefined" && import.meta.env?.VITE_FIREBASE_APP_ID) || "1:715285177628:web:3e720513cb4062390506d9",
+  measurementId: (typeof import.meta !== "undefined" && import.meta.env?.VITE_FIREBASE_MEASUREMENT_ID) || "G-FNLGT66EZ2"
 };
+
+// Purge stale browser caches when migrating Firebase projects (e.g. nuqtha-c0900 -> wuas-62286)
+resetCachesForProjectSwitch(firebaseConfig.projectId);
 
 // Initialize Firebase
 const app = initializeApp(firebaseConfig);

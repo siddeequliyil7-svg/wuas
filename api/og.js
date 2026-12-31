@@ -9,8 +9,8 @@ import path from "path";
 import { resolveFirebaseProjectId } from "../js/firebase-project.js";
 import { isExcludedPublicRecord } from "../js/public-status.js";
 
-const FIRESTORE_PROJECT_ID = resolveFirebaseProjectId(process.env.VITE_FIREBASE_PROJECT_ID);
-const FIRESTORE_API_KEY = "AIzaSyBTKoMKudzOtgv-BY5jlgs7dNl62S9e3HE";
+const FIRESTORE_PROJECT_ID = resolveFirebaseProjectId(process.env.FIREBASE_PROJECT_ID, process.env.VITE_FIREBASE_PROJECT_ID);
+const FIRESTORE_API_KEY = process.env.FIREBASE_API_KEY || process.env.VITE_FIREBASE_API_KEY || "AIzaSyBKLQvflhUINvQk1n4BCW5fsUZiirOeh7k";
 const DEFAULT_SITE_TITLE = "NUQTHA - നുഖ്ത | Malayalam Publishing Platform";
 const DEFAULT_SITE_DESC = "A modern Malayalam personal publishing platform and newsroom with realtime articles, category feeds, reader mode, and admin publisher.";
 const DEFAULT_BANNER = "https://nuqtha.vercel.app/og-cover.svg";
@@ -21,7 +21,7 @@ const ALLOWED_PAGE_REDIRECT_HOSTS = new Set(["nuqtha.vercel.app", "nuqtha-offici
 const ALLOWED_IMAGE_HOSTS = new Set([
     "firebasestorage.googleapis.com",
     "nuqtha.vercel.app",
-    "nuqtha-c0900.firebasestorage.app",
+    "wuas-62286.firebasestorage.app",
     "storage.googleapis.com",
     "nuqtha-official.vercel.app"
 ]);

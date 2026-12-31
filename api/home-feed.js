@@ -9,8 +9,8 @@
 import { resolveFirebaseProjectId } from "../js/firebase-project.js";
 import { filterPublicCollections } from "../js/public-status.js";
 
-const FIRESTORE_PROJECT_ID = resolveFirebaseProjectId(process.env.VITE_FIREBASE_PROJECT_ID);
-const FIRESTORE_API_KEY = "AIzaSyBTKoMKudzOtgv-BY5jlgs7dNl62S9e3HE";
+const FIRESTORE_PROJECT_ID = resolveFirebaseProjectId(process.env.FIREBASE_PROJECT_ID, process.env.VITE_FIREBASE_PROJECT_ID);
+const FIRESTORE_API_KEY = process.env.FIREBASE_API_KEY || process.env.VITE_FIREBASE_API_KEY || "AIzaSyBKLQvflhUINvQk1n4BCW5fsUZiirOeh7k";
 const REST_BASE = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(FIRESTORE_PROJECT_ID)}/databases/(default)/documents`;
 const ALLOWED_HOME_COLLECTIONS = new Set(["articles", "books", "authors", "categories"]);
 

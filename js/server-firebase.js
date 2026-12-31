@@ -343,7 +343,7 @@ export const FIRESTORE_PROJECT_ID = resolveFirebaseProjectId(
     readCleanEnv(["VITE_FIREBASE_PROJECT_ID"])
 );
 
-export const DEFAULT_FIREBASE_WEB_API_KEY = "AIzaSyBTKoMKudzOtgv-BY5jlgs7dNl62S9e3HE";
+export const DEFAULT_FIREBASE_WEB_API_KEY = "AIzaSyBKLQvflhUINvQk1n4BCW5fsUZiirOeh7k";
 
 export function getServerFirebaseApiKeyCandidates() {
     const candidates = [];

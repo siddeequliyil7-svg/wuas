@@ -5,7 +5,7 @@
  * list/image fetches, and enforces exponential backoff with a bounded retry limit on HTTP 429.
  */
 
-export const ARTICLES_LIST_CACHE_KEY = "nuqtha_cached_articles_v16";
+export const ARTICLES_LIST_CACHE_KEY = "nuqtha_cached_articles_v17";
 export const PUBLIC_COLLECTIONS_CACHE_KEY = "nuqtha_public_collections_v1";
 export const SLUG_ID_MAP_CACHE_KEY = "nuqtha_slug_id_map_v1";
 export const ARTICLE_DOC_CACHE_PREFIX = "nuqtha_article_doc_v1_";
@@ -14,6 +14,7 @@ export const CATEGORY_CACHE_KEY = "nuqtha:categories:v1";
 export const AUTHORS_CACHE_KEY = "nuqtha_cached_authors";
 export const HOME_WARM_STORAGE_KEY = "nuqtha_home_warm_v1";
 export const CONTENT_META_CACHE_KEY = "nuqtha_content_meta_v1";
+export const ACTIVE_FIREBASE_PROJECT_KEY = "wuas_active_firebase_project_id";
 
 export const LIST_CACHE_TTL_MS = 10 * 60 * 1000;
 export const DOC_CACHE_TTL_MS = 30 * 60 * 1000;
@@ -59,6 +60,58 @@ function getStorageSafe(name) {
     } catch (_) {
         return null;
     }
+}
+
+const PROJECT_SCOPED_CACHE_PREFIXES = [
+    "nuqtha_cached_",
+    "nuqtha_public_collections_",
+    "nuqtha_slug_id_map_",
+    "nuqtha_article_doc_",
+    "nuqtha_resolved_img_",
+    "nuqtha_home_warm_",
+    "nuqtha_content_meta_",
+    "nuqtha_fs_",
+    "nuqtha:categories:",
+    "nuqtha:library:",
+    "nuqtha_initial_loaded",
+    "wuas_cached_",
+    "wuas:library:"
+];
+
+/**
+ * Purges cached Firestore/content records from memory, sessionStorage, and localStorage
+ * whenever the active Firebase projectId changes (e.g., nuqtha-c0900 -> wuas-62286).
+ */
+export function resetCachesForProjectSwitch(projectId) {
+    const cleanId = String(projectId || "").trim();
+    if (!cleanId) return false;
+    const local = getStorageSafe("localStorage");
+    const session = getStorageSafe("sessionStorage");
+    const previousId = local ? String(local.getItem(ACTIVE_FIREBASE_PROJECT_KEY) || "").trim() : "";
+    if (previousId === cleanId) return false;
+
+    memoryTtlCache.clear();
+    for (const store of [local, session]) {
+        if (!store || typeof store.length !== "number" || typeof store.key !== "function") continue;
+        try {
+            const keysToRemove = [];
+            for (let i = 0; i < store.length; i++) {
+                const k = store.key(i);
+                if (!k) continue;
+                if (PROJECT_SCOPED_CACHE_PREFIXES.some(prefix => k.startsWith(prefix))) {
+                    keysToRemove.push(k);
+                }
+            }
+            keysToRemove.forEach(k => {
+                try { store.removeItem(k); } catch (_) {}
+            });
+        } catch (_) {}
+    }
+
+    if (local) {
+        try { local.setItem(ACTIVE_FIREBASE_PROJECT_KEY, cleanId); } catch (_) {}
+    }
+    return true;
 }
 
 function normalizeLookupText(value) {

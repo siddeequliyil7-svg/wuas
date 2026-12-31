@@ -1,4 +1,4 @@
-export const DEFAULT_FIREBASE_PROJECT_ID = "nuqtha-c0900";
+export const DEFAULT_FIREBASE_PROJECT_ID = "wuas-62286";
 
 export function resolveFirebaseProjectId(...projectIds) {
     const configuredProjectId = projectIds.find(

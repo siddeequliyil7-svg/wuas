@@ -2,7 +2,7 @@
  * NUQTHA Author Service
  * Handles author profile fetching, Unicode normalization, avatar resolution, and robust caching
  */
-import { collection, getDocs } from "../firebase-config.js";
+import { collection, firebaseConfig, getDocs } from "../firebase-config.js";
 import {
     AUTHORS_CACHE_KEY,
     AUTHORS_CACHE_TTL_MS,
@@ -193,7 +193,7 @@ async function fetchAuthorsNetwork(db) {
         // 2. REST fallback if SDK returned no docs and not rate-limited
         if (docs.length === 0 && !checkIsRateLimited({ scope: "background" })) {
             try {
-                const restUrl = "https://firestore.googleapis.com/v1/projects/nuqtha-c0900/databases/(default)/documents/authors?key=AIzaSyBTKoMKudzOtgv-BY5jlgs7dNl62S9e3HE";
+                const restUrl = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(firebaseConfig.projectId)}/databases/(default)/documents/authors?key=${encodeURIComponent(firebaseConfig.apiKey)}`;
                 const res = await fetch(restUrl);
                 if (res.ok) {
                     const data = await res.json();

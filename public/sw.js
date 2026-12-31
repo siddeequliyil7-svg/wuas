@@ -1,4 +1,4 @@
-const CACHE = "wuas-shell-v16";
+const CACHE = "wuas-shell-v17";
 const OFFLINE = "/offline.html";
 const CODE_ASSET_REGEX = /\.(?:m?js|css|json|webmanifest)$/i;
 const BYPASS_PATH_REGEX = /^\/(?:@vite|@fs|@id|@react-refresh|node_modules|__vite|api\/)/;
