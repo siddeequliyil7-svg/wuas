@@ -28,7 +28,7 @@
             } catch (e) {}
         })();
     </script>
-    <link rel="stylesheet" href="styles.css">
+    <link rel="stylesheet" href="styles.css?v=18">
     <script type="module" src="./js/ui-safe.js"></script>
 </head>
 <body class="bg-[#fbf7ee] text-[#1e1b18] antialiased min-h-screen selection:bg-[#b4532c] selection:text-white">
@@ -111,37 +111,48 @@
 
         <!-- ═══════════ TOP ADMIN HEADER ═══════════ -->
         <header class="bg-[#241711] text-[#fbf7ee] border-b border-white/10 sticky top-0 z-40 backdrop-blur-md bg-opacity-95">
-            <div class="max-w-full mx-auto px-4 sm:px-6 py-3.5 flex items-center justify-between gap-3">
-                <div class="flex items-center gap-3 min-w-0">
-                    <button type="button" id="admin-sidebar-toggle" class="admin-hamburger-btn" aria-label="Toggle navigation menu" aria-controls="admin-sidebar" aria-expanded="false" title="Menu">
-                        <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true">
-                            <path stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M4 12h16M4 18h16" />
-                        </svg>
-                    </button>
+            <div class="max-w-full mx-auto px-4 sm:px-6 py-3 flex items-center justify-between gap-3">
+                <div class="flex items-center gap-2.5 min-w-0 shrink-0">
                     <a href="index.html" class="flex items-center gap-2.5 shrink-0">
-                        <div class="w-8 h-8 rounded-xl bg-blue-600 flex items-center justify-center text-white shadow-md shadow-blue-500/30">
+                        <div class="w-8 h-8 rounded-xl bg-blue-600 flex items-center justify-center text-white shadow-md shadow-blue-500/30 shrink-0">
                             <svg class="w-4 h-4" fill="currentColor" viewBox="0 0 24 24"><path d="M19.5 21a3 3 0 003-3v-4.5a3 3 0 00-3-3h-1.5V9a3 3 0 00-3-3h-3.379a3 3 0 01-2.121-.879L8.379 4.043A3 3 0 006.257 3.164H4.5A3 3 0 001.5 6.164V18a3 3 0 003 3h15z"/></svg>
                         </div>
-                        <span class="text-xl font-black uppercase font-english text-white tracking-tight">WUAS</span>
+                        <span class="text-xl font-black uppercase font-english text-white tracking-tight whitespace-nowrap">WUAS</span>
                     </a>
-                    <span class="hidden sm:inline-block text-[11px] bg-[#b4532c]/25 text-[#f4a261] border border-[#b4532c]/40 px-2.5 py-0.5 rounded-full font-bold uppercase font-english tracking-wide">
+                    <span class="hidden sm:inline-block text-[11px] bg-[#b4532c]/25 text-[#f4a261] border border-[#b4532c]/40 px-2.5 py-0.5 rounded-full font-bold uppercase font-english tracking-wide whitespace-nowrap">
                         Admin Portal
                     </span>
                 </div>
 
-                <div class="flex items-center gap-2.5">
-                    <span id="admin-signed-in-email" class="max-w-[36vw] truncate text-[10px] sm:text-xs text-[#cbbba9] font-english"></span>
-                    <a href="index.html" class="inline-flex items-center gap-2 text-xs font-bold uppercase font-english text-[#cbbba9] hover:text-white bg-white/10 hover:bg-white/20 px-4 py-2 rounded-full transition shadow-sm">
-                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 19l-7-7m0 0l7-7m-7 7h18"></path></svg>
-                        <span>View Website</span>
+                <div class="flex items-center gap-2 sm:gap-2.5 shrink-0">
+                    <span id="admin-signed-in-email" class="hidden sm:inline-block max-w-[240px] truncate text-xs text-[#cbbba9] font-english"></span>
+                    <a href="index.html" class="inline-flex items-center gap-1.5 text-xs font-bold uppercase font-english text-[#cbbba9] hover:text-white bg-white/10 hover:bg-white/20 px-3 sm:px-4 py-2 rounded-full transition shadow-sm whitespace-nowrap shrink-0">
+                        <svg class="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 19l-7-7m0 0l7-7m-7 7h18"></path></svg>
+                        <span>View Site</span>
                     </a>
-                    <button type="button" id="admin-logout-btn" class="inline-flex items-center gap-1.5 text-xs font-bold uppercase font-english text-red-300 hover:text-white bg-red-500/20 hover:bg-red-500/40 border border-red-500/30 px-3.5 py-2 rounded-full transition shadow-sm" title="Log out from Admin">
-                        <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1"/></svg>
+                    <button type="button" id="admin-logout-btn" class="inline-flex items-center gap-1.5 text-xs font-bold uppercase font-english text-red-300 hover:text-white bg-red-500/20 hover:bg-red-500/40 border border-red-500/30 px-3 sm:px-3.5 py-2 rounded-full transition shadow-sm whitespace-nowrap shrink-0" title="Log out from Admin">
+                        <svg class="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1"/></svg>
                         <span>Logout</span>
                     </button>
                 </div>
             </div>
         </header>
+
+        <!-- ═══════════ HORIZONTAL QUICK-NAV SECTION STRIP ═══════════ -->
+        <nav class="admin-quicknav-bar" aria-label="Quick section navigation">
+            <div class="admin-quicknav-track">
+                <button type="button" class="admin-quicknav-btn active" data-tab="create">📁 Create Article</button>
+                <button type="button" class="admin-quicknav-btn" data-tab="published">📑 Articles</button>
+                <button type="button" class="admin-quicknav-btn" data-tab="book">📚 Books</button>
+                <button type="button" class="admin-quicknav-btn" data-tab="categories">🏷️ Categories</button>
+                <button type="button" class="admin-quicknav-btn" data-tab="videos">🎬 Videos</button>
+                <button type="button" class="admin-quicknav-btn" data-tab="darses">🎓 Darses</button>
+                <button type="button" class="admin-quicknav-btn" data-tab="updates">📢 Updates &amp; Social</button>
+                <button type="button" class="admin-quicknav-btn" data-tab="authors">✍️ Authors</button>
+                <button type="button" class="admin-quicknav-btn" data-tab="users">👥 Users</button>
+                <button type="button" class="admin-quicknav-btn" data-tab="analytics">📊 Analytics</button>
+            </div>
+        </nav>
 
     <!-- ═══════════ ADMIN SHELL (SIDEBAR DRAWER + MAIN CONTENT) ═══════════ -->
     <div id="admin-shell" class="admin-shell flex-1 w-full">
@@ -248,6 +259,17 @@
                     <span>Live &amp; Synced</span>
                 </div>
             </div>
+        </div>
+
+        <!-- Dedicated Sidebar Drawer Toggle Bar (Below Admin Dashboard Hero Card) -->
+        <div class="admin-drawer-trigger-bar">
+            <button type="button" id="admin-sidebar-toggle" class="admin-drawer-trigger-btn" aria-label="Toggle navigation menu" aria-controls="admin-sidebar" aria-expanded="false" title="Open sidebar menu">
+                <svg class="w-5 h-5 shrink-0" fill="none" stroke="currentColor" stroke-width="2.1" viewBox="0 0 24 24" aria-hidden="true">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M4 12h16M4 18h16" />
+                </svg>
+                <span>Menu &amp; Sections</span>
+            </button>
+            <span id="admin-active-section-label" class="admin-drawer-current-section">Create Article</span>
         </div>
 
         <!-- Global Status / Notification Message -->
@@ -2230,6 +2252,6 @@
     </div>
 
     <!-- Admin Modular Logic -->
-    <script type="module" src="admin.js?v=2.7"></script>
+    <script type="module" src="admin.js?v=2.8"></script>
 </body>
 </html>

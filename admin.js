@@ -1357,7 +1357,8 @@ function initAdminSidebarDrawer() {
             document.body.classList.remove("admin-drawer-open");
             toggleBtn.setAttribute("aria-expanded", collapsed ? "false" : "true");
         } else {
-            toggleBtn.setAttribute("aria-expanded", shell.classList.contains("is-drawer-open") ? "true" : "false");
+            shell.classList.remove("is-sidebar-collapsed");
+            setAdminMobileDrawerOpen(false);
         }
     };
 
@@ -1391,8 +1392,21 @@ function initAdminSidebarDrawer() {
     window.addEventListener("resize", applyInitialDesktopState);
 }
 
+const ADMIN_SECTION_LABELS = {
+    create: "Create Article",
+    published: "Articles",
+    book: "Books",
+    categories: "Categories",
+    videos: "Videos",
+    darses: "Darses",
+    updates: "Updates & Social",
+    authors: "Authors",
+    users: "Users",
+    analytics: "User Activity & Analytics"
+};
+
 function initTabNavigation() {
-    const tabButtons = document.querySelectorAll(".admin-tab-btn");
+    const tabButtons = document.querySelectorAll(".admin-tab-btn, .admin-quicknav-btn");
 
     tabButtons.forEach(btn => {
         btn.addEventListener("click", () => {
@@ -1436,10 +1450,22 @@ function initTabNavigation() {
 export function switchAdminTab(tabName) {
     activeTab = tabName;
 
-    // Update tab buttons
+    // Update sidebar tab buttons and horizontal quick-nav buttons
     document.querySelectorAll(".admin-tab-btn").forEach(btn => {
         btn.classList.toggle("active", btn.dataset.tab === tabName);
     });
+    document.querySelectorAll(".admin-quicknav-btn").forEach(btn => {
+        const isActive = btn.dataset.tab === tabName;
+        btn.classList.toggle("active", isActive);
+        if (isActive && typeof btn.scrollIntoView === "function") {
+            btn.scrollIntoView({ behavior: "smooth", block: "nearest", inline: "center" });
+        }
+    });
+
+    const sectionLabelEl = document.getElementById("admin-active-section-label");
+    if (sectionLabelEl) {
+        sectionLabelEl.textContent = ADMIN_SECTION_LABELS[tabName] || tabName;
+    }
 
     // Update tab panes
     document.querySelectorAll(".admin-tab-pane").forEach(pane => {
