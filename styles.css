@@ -5798,38 +5798,35 @@ body.wuas-body {
     overflow: hidden;
     text-overflow: ellipsis;
     font-family: 'Plus Jakarta Sans', 'Inter', 'Noto Sans Malayalam', system-ui, -apple-system, sans-serif;
-    font-size: 10px;
+    font-size: 9.5px;
     font-weight: 600;
-    letter-spacing: 0.02em;
+    letter-spacing: 0.01em;
     line-height: 1.15;
     color: var(--wuas-muted);
     white-space: nowrap;
 }
 
-@media (min-width: 400px) {
+@media (min-width: 390px) {
+    .wuas-brand-subtitle {
+        font-size: 10.5px;
+    }
+}
+
+@media (min-width: 440px) {
     .wuas-brand-subtitle {
         font-size: 11px;
+        letter-spacing: 0.02em;
     }
 }
 
 .wuas-brand-subtitle-typed {
     display: inline;
     white-space: nowrap;
+    border-right: 0;
 }
 
-.wuas-brand-subtitle[data-typing="true"] .wuas-brand-subtitle-typed {
-    border-right: 1.5px solid currentColor;
-    padding-right: 2px;
-    animation: wuasTypeCaret 0.65s step-end infinite;
-}
-
-@keyframes wuasTypeCaret {
-    0%, 100% {
-        border-right-color: currentColor;
-    }
-    50% {
-        border-right-color: transparent;
-    }
+.wuas-brand-subtitle-typed::after {
+    content: none;
 }
 
 .wuas-icon-btn {

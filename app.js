@@ -681,14 +681,15 @@ function setupBrandSubtitleTypewriter() {
 
     const fullText = (container.dataset.fullText || typedEl.textContent || "Words Of Usthad Abu Shakir").trim();
     const REPEAT_INTERVAL_MS = 2 * 60 * 1000;
-    const CHAR_DELAY_MS = 52;
+    const CHAR_DELAY_MS = 125;
     const prefersReducedMotion = typeof window !== "undefined" &&
         typeof window.matchMedia === "function" &&
         window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
+    delete container.dataset.typing;
+
     if (prefersReducedMotion || !fullText) {
         typedEl.textContent = fullText;
-        container.dataset.typing = "false";
         return;
     }
 
@@ -708,13 +709,11 @@ function setupBrandSubtitleTypewriter() {
         const myToken = ++runToken;
         if (document.hidden) {
             typedEl.textContent = fullText;
-            container.dataset.typing = "false";
             return;
         }
 
         let index = 0;
         typedEl.textContent = "";
-        container.dataset.typing = "true";
 
         function typeNextChar() {
             if (myToken !== runToken) return;
@@ -723,20 +722,18 @@ function setupBrandSubtitleTypewriter() {
             if (index < fullText.length) {
                 stepTimer = setTimeout(typeNextChar, CHAR_DELAY_MS);
             } else {
-                stepTimer = setTimeout(() => {
-                    if (myToken === runToken) container.dataset.typing = "false";
-                }, 450);
+                stepTimer = null;
             }
         }
 
-        stepTimer = setTimeout(typeNextChar, 90);
+        stepTimer = setTimeout(typeNextChar, 180);
     }
 
     playTypewriter();
     repeatTimer = setInterval(playTypewriter, REPEAT_INTERVAL_MS);
 
     document.addEventListener("visibilitychange", () => {
-        if (!document.hidden && container.dataset.typing !== "true") {
+        if (!document.hidden && typedEl.textContent !== fullText && !stepTimer) {
             typedEl.textContent = fullText;
         }
     });
