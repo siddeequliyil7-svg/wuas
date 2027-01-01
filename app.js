@@ -1,4 +1,4 @@
-import { safeInit } from "./js/ui-safe.js";
+import { safeInit, runWithErrorBoundary } from "./js/ui-safe.js";
 import { FALLBACK_ARTICLES, FALLBACK_ARTICLE_ITEMS, FALLBACK_BOOKS } from './fallback-data.js';
 export { FALLBACK_ARTICLES, FALLBACK_BOOKS };
 /**
@@ -668,9 +668,9 @@ function initApp() {
 }
 
 if (document.readyState === "loading") {
-    document.addEventListener("DOMContentLoaded", initApp);
+    document.addEventListener("DOMContentLoaded", () => runWithErrorBoundary("initApp", initApp));
 } else {
-    initApp();
+    runWithErrorBoundary("initApp", initApp);
 }
 
 function setupBrandSubtitleTypewriter() {
@@ -949,6 +949,22 @@ function isBookEntity(article) {
     const category = String(article.category || "").trim().toLowerCase();
     if (category === "premium book" || category === "book" || category === "books") return true;
     return false;
+}
+
+function isBookCoverItem(article) {
+    return Boolean(article && isBookEntity(article) && !isChapterEntity(article));
+}
+
+function isBookPremium(book) {
+    if (!book || typeof book !== "object") return false;
+    return Boolean(
+        book.type === "premium" ||
+        book.bookType === "premium" ||
+        book.accessType === "premium" ||
+        book.isPremium === true ||
+        book.category === "Premium Book" ||
+        (typeof book.category === "string" && book.category.toLowerCase().includes("premium"))
+    );
 }
 
 function isChapterEntity(article) {
@@ -2054,26 +2070,28 @@ function renderFeed(options = {}) {
     if (feedMain) feedMain.classList.toggle("wuas-home-mode", isHomeMode);
     document.body.classList.toggle("wuas-home-active", isHomeMode);
 
-    if (currentSearchQuery && currentSearchQuery.trim()) {
-        renderSearchFeed(container, currentSearchQuery.trim());
-    } else if (currentCategory === "ALL") {
-        renderHomeFeed(container);
-    } else if (currentCategory === "ARTICLES_ALL" || currentCategory === "VIDEOS" || currentCategory === "DARSES") {
-        renderWuasSectionFeed(container, currentCategory);
-    } else if (currentCategory === "BOOKS" || currentCategory === "BOOK") {
-        renderBooksCategoryFeed(container);
-    } else if (currentCategory === "SAVED") {
-        renderSavedFeed(container);
-    } else {
-        renderCategoryFeed(container, currentCategory);
-    }
+    return runWithErrorBoundary("renderFeed", () => {
+        if (currentSearchQuery && currentSearchQuery.trim()) {
+            renderSearchFeed(container, currentSearchQuery.trim());
+        } else if (currentCategory === "ALL") {
+            renderHomeFeed(container);
+        } else if (currentCategory === "ARTICLES_ALL" || currentCategory === "VIDEOS" || currentCategory === "DARSES") {
+            renderWuasSectionFeed(container, currentCategory);
+        } else if (currentCategory === "BOOKS" || currentCategory === "BOOK") {
+            renderBooksCategoryFeed(container);
+        } else if (currentCategory === "SAVED") {
+            renderSavedFeed(container);
+        } else {
+            renderCategoryFeed(container, currentCategory);
+        }
 
-    lastRenderedFeedSignature = nextSignature;
-    scanImages(container);
-    attachCardListeners();
-    attachShowMoreListeners();
-    setupWuasHeroCarousel();
-    return true;
+        lastRenderedFeedSignature = nextSignature;
+        scanImages(container);
+        attachCardListeners();
+        attachShowMoreListeners();
+        setupWuasHeroCarousel();
+        return true;
+    }, container);
 }
 
 /* ═══════════ Saved Articles Library Feed ═══════════ */
@@ -3633,7 +3651,11 @@ function renderHomeFeed(container) {
         return 0;
     };
 
-    const heroArticles = regularArticles.filter(a => a && !isBookCoverItem(a) && !isBookEntity(a) && !isChapter(a));
+    const bookChapterIds = getBookChapterIds(allArticles);
+    const matchesBookChapter = createBookChapterMatcher(allArticles);
+    const isChapterRecord = a => isChapterEntity(a) || bookChapterIds.has(a.id) || matchesBookChapter(a);
+
+    const heroArticles = regularArticles.filter(a => a && !isBookCoverItem(a) && !isBookEntity(a) && !isChapterRecord(a));
     const explicitHero = heroArticles.filter(a => a.placement === "HERO").sort(comparePriority);
     const explicitCarousel = heroArticles.filter(a => a.placement === "CAROUSEL").sort(comparePriority);
     const autoArticles = heroArticles.filter(a => !a.placement || a.placement === "AUTO");
@@ -3647,7 +3669,7 @@ function renderHomeFeed(container) {
         article &&
         !isBookCoverItem(article) &&
         !isBookEntity(article) &&
-        !isChapter(article) &&
+        !isChapterRecord(article) &&
         stripMarkdown(article.title || "").trim() &&
         Boolean(getStoryUrl(article))
     );
@@ -3704,13 +3726,20 @@ function renderHomeFeed(container) {
         : [];
     const initialFeaturedBook = pickFeaturedHomeBook(bookCovers);
 
-    html += `<section id="wuas-home-dark-band" class="wuas-home-dark-band" aria-label="Videos, Darses, and Featured Book">${buildHomeDarkBandHtml({
-        videos: initialVideos,
-        darsFolders: initialDarsFolders,
-        darsClasses: initialDarsClasses,
-        book: initialFeaturedBook,
-        isLoading: !videosState.loaded || !darsState.loaded
-    })}</section>`;
+    let initialDarkBandHtml = "";
+    try {
+        initialDarkBandHtml = buildHomeDarkBandHtml({
+            videos: initialVideos,
+            darsFolders: initialDarsFolders,
+            darsClasses: initialDarsClasses,
+            book: initialFeaturedBook,
+            isLoading: !videosState.loaded || !darsState.loaded
+        });
+    } catch (darkBandErr) {
+        console.error("[WUAS ErrorBoundary] Failed to render initial home dark band:", darkBandErr);
+    }
+
+    html += `<section id="wuas-home-dark-band" class="wuas-home-dark-band${initialDarkBandHtml ? "" : " hidden"}" aria-label="Videos, Darses, and Featured Book">${initialDarkBandHtml}</section>`;
 
     container.innerHTML = html;
 
@@ -5115,14 +5144,6 @@ function renderBooksCategoryFeed(container) {
         return;
     }
 
-    const isBookPremium = (book) => Boolean(
-        book.type === 'premium' ||
-        book.bookType === 'premium' ||
-        book.accessType === 'premium' ||
-        book.isPremium === true ||
-        book.category === 'Premium Book' ||
-        (typeof book.category === 'string' && book.category.toLowerCase().includes('premium'))
-    );
     const hasFree = bookCovers.some(b => {
         const p = Number(b.price);
         return !isBookPremium(b) || !(!isNaN(p) && p > 0);

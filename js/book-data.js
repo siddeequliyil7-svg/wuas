@@ -992,7 +992,7 @@ async function runGetBookChapters(bookId, options = {}) {
 
         // Respect canonical saved chapters array order when all references resolved cleanly;
         // otherwise sort by order / priority with Introduction ("ആമുഖം") naturally leading at index 0.
-        const hasCanonicalOrder = chapterReferences.length > 0 && !hasCorruptedEmbeddedList;
+        const hasCanonicalOrder = chapterReferences.length > 0 && !hasCorruptedReferences && chapters.length >= chapterReferences.length;
         chapters.sort((first, second) => {
             if (!hasCanonicalOrder) {
                 const isIntroFirst = normalizeBookKey(first.title) === normalizeBookKey("ആമുഖം");
