@@ -5,7 +5,7 @@
  * list/image fetches, and enforces exponential backoff with a bounded retry limit on HTTP 429.
  */
 
-export const ARTICLES_LIST_CACHE_KEY = "nuqtha_cached_articles_v17";
+export const ARTICLES_LIST_CACHE_KEY = "nuqtha_cached_articles_v18";
 export const PUBLIC_COLLECTIONS_CACHE_KEY = "nuqtha_public_collections_v1";
 export const SLUG_ID_MAP_CACHE_KEY = "nuqtha_slug_id_map_v1";
 export const ARTICLE_DOC_CACHE_PREFIX = "nuqtha_article_doc_v1_";
@@ -15,6 +15,8 @@ export const AUTHORS_CACHE_KEY = "nuqtha_cached_authors";
 export const HOME_WARM_STORAGE_KEY = "nuqtha_home_warm_v1";
 export const CONTENT_META_CACHE_KEY = "nuqtha_content_meta_v1";
 export const ACTIVE_FIREBASE_PROJECT_KEY = "wuas_active_firebase_project_id";
+export const ACTIVE_CACHE_SCHEMA_KEY = "wuas_cache_schema_version";
+export const ACTIVE_CACHE_SCHEMA_VERSION = "v18";
 
 export const LIST_CACHE_TTL_MS = 10 * 60 * 1000;
 export const DOC_CACHE_TTL_MS = 30 * 60 * 1000;
@@ -65,22 +67,37 @@ function getStorageSafe(name) {
 const PROJECT_SCOPED_CACHE_PREFIXES = [
     "nuqtha_cached_",
     "nuqtha_public_collections_",
+    "nuqtha_public_articles_",
     "nuqtha_slug_id_map_",
     "nuqtha_article_doc_",
     "nuqtha_resolved_img_",
+    "nuqtha_cache_book_",
+    "nuqtha_book_",
     "nuqtha_home_warm_",
     "nuqtha_content_meta_",
+    "nuqtha_more_menu",
     "nuqtha_fs_",
     "nuqtha:categories:",
     "nuqtha:library:",
     "nuqtha_initial_loaded",
     "wuas_cached_",
-    "wuas:library:"
+    "wuas:library:",
+    "wuas:dars:",
+    "wuas:videos:",
+    "wuas:settings:"
 ];
 
 /**
+ * Returns the currently active Firebase projectId persisted for cache scoping.
+ */
+export function getActiveCacheProjectId() {
+    const local = getStorageSafe("localStorage");
+    return local ? String(local.getItem(ACTIVE_FIREBASE_PROJECT_KEY) || "").trim() : "";
+}
+
+/**
  * Purges cached Firestore/content records from memory, sessionStorage, and localStorage
- * whenever the active Firebase projectId changes (e.g., nuqtha-c0900 -> wuas-62286).
+ * whenever the active Firebase projectId or cache schema version changes.
  */
 export function resetCachesForProjectSwitch(projectId) {
     const cleanId = String(projectId || "").trim();
@@ -88,7 +105,8 @@ export function resetCachesForProjectSwitch(projectId) {
     const local = getStorageSafe("localStorage");
     const session = getStorageSafe("sessionStorage");
     const previousId = local ? String(local.getItem(ACTIVE_FIREBASE_PROJECT_KEY) || "").trim() : "";
-    if (previousId === cleanId) return false;
+    const previousVersion = local ? String(local.getItem(ACTIVE_CACHE_SCHEMA_KEY) || "").trim() : "";
+    if (previousId === cleanId && previousVersion === ACTIVE_CACHE_SCHEMA_VERSION) return false;
 
     memoryTtlCache.clear();
     for (const store of [local, session]) {
@@ -110,6 +128,7 @@ export function resetCachesForProjectSwitch(projectId) {
 
     if (local) {
         try { local.setItem(ACTIVE_FIREBASE_PROJECT_KEY, cleanId); } catch (_) {}
+        try { local.setItem(ACTIVE_CACHE_SCHEMA_KEY, ACTIVE_CACHE_SCHEMA_VERSION); } catch (_) {}
     }
     return true;
 }

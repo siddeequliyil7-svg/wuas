@@ -133,7 +133,8 @@ test("DEMO_UPDATE_ITEM and DEFAULT_SOCIAL_LINKS_CONFIG are safe preview-only fal
     }
 
     const appJs = fs.readFileSync(path.resolve("app.js"), "utf8");
-    assert.match(appJs, /autoItems\.length > 0 \? autoItems : \[DEMO_UPDATE_ITEM\]/);
+    assert.ok(!appJs.includes("[DEMO_UPDATE_ITEM]"), "app.js must not show DEMO_UPDATE_ITEM when Firestore is empty");
+    assert.match(appJs, /:\s*autoItems;/);
 });
 
 console.log(`\nAll ${passed} Home/Updates/Social tests passed.`);

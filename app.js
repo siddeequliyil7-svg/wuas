@@ -42,7 +42,6 @@ import { openYouTubePlayerSheet } from "./js/player-sheet.js";
 import { parseYouTubeUrl, sanitizeHttpsUrl } from "./js/media-utils.js";
 import { trackMediaOpen } from "./js/analytics-tracker.js";
 import {
-    DEMO_UPDATE_ITEM,
     fetchHomeUpdatesSetting,
     fetchSocialLinksSetting,
     formatUpdateDate,
@@ -86,11 +85,59 @@ function scheduleDeferredBootModules() {
 void syncReadingBg();
 
 /* ═══════════ Pre-bundled Fallback Data for 100% Uptime & Smooth Load ═══════════ */
-const CACHE_KEY = 'nuqtha_cached_articles_v17';
+const CACHE_KEY = 'nuqtha_cached_articles_v18';
 let appDataPromise;
 let lastRenderedFeedSignature = "";
 let bannerAutoPlayTimer = null;
 let wuasHeroAutoTimer = null;
+const VIDEOS_PAGE_SIZE = 12;
+const DARS_CLASSES_PAGE_SIZE = 24;
+const ARTICLES_PAGE_SIZE = 20;
+const SAVED_ARTICLES_KEY = "nuqtha_saved_books";
+let videosState = {
+    items: getCachedVideos(),
+    loaded: false,
+    loading: false,
+    error: null,
+    activeChip: "__ALL__",
+    visibleCount: VIDEOS_PAGE_SIZE
+};
+let booksUiState = {
+    activeChip: "__ALL__"
+};
+let articlesUiState = {
+    search: "",
+    activeChip: "__ALL__",
+    visibleCount: ARTICLES_PAGE_SIZE,
+    expandedTopics: new Set()
+};
+let darsState = {
+    folders: getCachedDarsFolders(),
+    classes: getCachedDarsClasses(),
+    loaded: false,
+    loading: false,
+    error: null,
+    search: "",
+    activeChip: "__ALL__",
+    classSearch: "",
+    visibleClassCount: DARS_CLASSES_PAGE_SIZE
+};
+let selectedDarsFolderId = "";
+let homeUpdatesRequestId = 0;
+const SOCIAL_ICON_SVGS = {
+    facebook: `<svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M13.5 21v-7.5h2.5l.4-3h-2.9V8.6c0-.9.3-1.5 1.5-1.5h1.6V4.4c-.3 0-1.3-.1-2.4-.1-2.4 0-4 1.4-4 4.1v2.1H7.7v3h2.5V21h3.3z"/></svg>`,
+    whatsapp: `<svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12.04 2a9.9 9.9 0 0 0-8.44 15.05L2.5 21.5l4.6-1.2A9.9 9.9 0 1 0 12.04 2Zm5.8 14.02c-.24.67-1.4 1.29-1.93 1.35-.5.06-1.12.09-1.81-.11-.42-.13-.96-.31-1.65-.61-2.9-1.25-4.79-4.18-4.94-4.38-.15-.2-1.18-1.57-1.18-3s.75-2.13 1.02-2.42c.27-.29.59-.36.79-.36h.57c.18 0 .43-.07.67.51.25.59.84 2.04.91 2.19.07.15.12.32.02.52-.1.2-.15.32-.29.49-.15.17-.31.38-.44.51-.15.15-.3.31-.13.6.17.29.76 1.25 1.63 2.03 1.12 1 2.07 1.31 2.36 1.46.29.15.46.12.63-.07.17-.2.73-.85.92-1.14.2-.29.39-.24.66-.14.27.1 1.7.8 1.99.95.29.15.49.22.56.34.07.12.07.7-.17 1.37Z"/></svg>`,
+    instagram: `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="12" r="4"/><circle cx="17.5" cy="6.5" r="1" fill="currentColor" stroke="none"/></svg>`,
+    youtube: `<svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M21.6 7.2a2.7 2.7 0 0 0-1.9-1.9C18 4.8 12 4.8 12 4.8s-6 0-7.7.5a2.7 2.7 0 0 0-1.9 1.9A28.4 28.4 0 0 0 2 12a28.4 28.4 0 0 0 .4 4.8 2.7 2.7 0 0 0 1.9 1.9c1.7.5 7.7.5 7.7.5s6 0 7.7-.5a2.7 2.7 0 0 0 1.9-1.9A28.4 28.4 0 0 0 22 12a28.4 28.4 0 0 0-.4-4.8ZM10 15V9l5.2 3L10 15Z"/></svg>`,
+    telegram: `<svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M20.66 4.44 3.47 11.08c-1.17.47-1.16 1.13-.21 1.42l4.41 1.38 10.22-6.44c.48-.29.92-.13.56.19l-8.28 7.47-.31 4.61c.45 0 .65-.21.9-.45l2.17-2.11 4.51 3.33c.83.46 1.43.22 1.64-.77l2.96-13.95c.3-1.22-.46-1.77-1.38-1.32Z"/></svg>`
+};
+const UPDATE_FALLBACK_ICON_SVGS = {
+    article: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H19v18H6.5A2.5 2.5 0 0 1 4 18.5v-13Z"/><path d="M8 8h7M8 12h7M8 16h4"/></svg>`,
+    book: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2Z"/></svg>`,
+    video: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="4.5" width="19" height="15" rx="3.5"/><path d="m10 9.5 5 2.5-5 2.5v-5Z" fill="currentColor" stroke="none"/></svg>`,
+    dars: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 10 12 5 2 10l10 5 10-5Z"/><path d="M6 12v5c3 3 9 3 12 0v-5"/></svg>`,
+    custom: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>`
+};
 export const DEFAULT_FRONT_MORE_MENU = [
     { id: "menu-authors", label: "AUTHORS (എഴുത്തുകാർ)", url: "author.html?id=സയ്യിദ്-സൽമാൻ-അദനി-കരിപ്പൂർ", icon: "✍️", order: 1, targetBlank: false, isActive: true },
     { id: "menu-contact", label: "ABOUT & CONTACT", url: "contact.html", icon: "📬", order: 2, targetBlank: false, isActive: true }
@@ -223,6 +270,8 @@ try {
     sessionStorage.removeItem('nuqtha_cached_articles_v14');
     sessionStorage.removeItem('nuqtha_cached_articles_v16');
     localStorage.removeItem('nuqtha_cached_articles_v16');
+    sessionStorage.removeItem('nuqtha_cached_articles_v17');
+    localStorage.removeItem('nuqtha_cached_articles_v17');
 
     const cachedHit = readArticlesListCache({
         allowExpired: true,
@@ -2482,10 +2531,6 @@ function getItemDirectExternalUrl(item) {
     return bodyMatch ? bodyMatch[0] : "";
 }
 
-const VIDEOS_PAGE_SIZE = 12;
-const DARS_CLASSES_PAGE_SIZE = 24;
-const ARTICLES_PAGE_SIZE = 20;
-const SAVED_ARTICLES_KEY = "nuqtha_saved_books";
 
 function readSavedArticleIds() {
     try {
@@ -2517,38 +2562,6 @@ function toggleSavedArticleId(articleId) {
     return isNowSaved;
 }
 
-let videosState = {
-    items: getCachedVideos(),
-    loaded: false,
-    loading: false,
-    error: null,
-    activeChip: "__ALL__",
-    visibleCount: VIDEOS_PAGE_SIZE
-};
-
-let booksUiState = {
-    activeChip: "__ALL__"
-};
-
-let articlesUiState = {
-    search: "",
-    activeChip: "__ALL__",
-    visibleCount: ARTICLES_PAGE_SIZE,
-    expandedTopics: new Set()
-};
-
-let darsState = {
-    folders: getCachedDarsFolders(),
-    classes: getCachedDarsClasses(),
-    loaded: false,
-    loading: false,
-    error: null,
-    search: "",
-    activeChip: "__ALL__",
-    classSearch: "",
-    visibleClassCount: DARS_CLASSES_PAGE_SIZE
-};
-let selectedDarsFolderId = "";
 
 function renderDarsFolderIconSvg() {
     return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Z"/></svg>`;
@@ -3446,21 +3459,6 @@ function renderHomeFeed(container) {
     void renderHomeUpdatesInto(container);
 }
 
-const SOCIAL_ICON_SVGS = {
-    facebook: `<svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M13.5 21v-7.5h2.5l.4-3h-2.9V8.6c0-.9.3-1.5 1.5-1.5h1.6V4.4c-.3 0-1.3-.1-2.4-.1-2.4 0-4 1.4-4 4.1v2.1H7.7v3h2.5V21h3.3z"/></svg>`,
-    whatsapp: `<svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12.04 2a9.9 9.9 0 0 0-8.44 15.05L2.5 21.5l4.6-1.2A9.9 9.9 0 1 0 12.04 2Zm5.8 14.02c-.24.67-1.4 1.29-1.93 1.35-.5.06-1.12.09-1.81-.11-.42-.13-.96-.31-1.65-.61-2.9-1.25-4.79-4.18-4.94-4.38-.15-.2-1.18-1.57-1.18-3s.75-2.13 1.02-2.42c.27-.29.59-.36.79-.36h.57c.18 0 .43-.07.67.51.25.59.84 2.04.91 2.19.07.15.12.32.02.52-.1.2-.15.32-.29.49-.15.17-.31.38-.44.51-.15.15-.3.31-.13.6.17.29.76 1.25 1.63 2.03 1.12 1 2.07 1.31 2.36 1.46.29.15.46.12.63-.07.17-.2.73-.85.92-1.14.2-.29.39-.24.66-.14.27.1 1.7.8 1.99.95.29.15.49.22.56.34.07.12.07.7-.17 1.37Z"/></svg>`,
-    instagram: `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="12" r="4"/><circle cx="17.5" cy="6.5" r="1" fill="currentColor" stroke="none"/></svg>`,
-    youtube: `<svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M21.6 7.2a2.7 2.7 0 0 0-1.9-1.9C18 4.8 12 4.8 12 4.8s-6 0-7.7.5a2.7 2.7 0 0 0-1.9 1.9A28.4 28.4 0 0 0 2 12a28.4 28.4 0 0 0 .4 4.8 2.7 2.7 0 0 0 1.9 1.9c1.7.5 7.7.5 7.7.5s6 0 7.7-.5a2.7 2.7 0 0 0 1.9-1.9A28.4 28.4 0 0 0 22 12a28.4 28.4 0 0 0-.4-4.8ZM10 15V9l5.2 3L10 15Z"/></svg>`,
-    telegram: `<svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M20.66 4.44 3.47 11.08c-1.17.47-1.16 1.13-.21 1.42l4.41 1.38 10.22-6.44c.48-.29.92-.13.56.19l-8.28 7.47-.31 4.61c.45 0 .65-.21.9-.45l2.17-2.11 4.51 3.33c.83.46 1.43.22 1.64-.77l2.96-13.95c.3-1.22-.46-1.77-1.38-1.32Z"/></svg>`
-};
-
-const UPDATE_FALLBACK_ICON_SVGS = {
-    article: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H19v18H6.5A2.5 2.5 0 0 1 4 18.5v-13Z"/><path d="M8 8h7M8 12h7M8 16h4"/></svg>`,
-    book: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2Z"/></svg>`,
-    video: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="4.5" width="19" height="15" rx="3.5"/><path d="m10 9.5 5 2.5-5 2.5v-5Z" fill="currentColor" stroke="none"/></svg>`,
-    dars: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 10 12 5 2 10l10 5 10-5Z"/><path d="M6 12v5c3 3 9 3 12 0v-5"/></svg>`,
-    custom: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>`
-};
 
 async function renderFooterSocialLinks() {
     const wrap = document.getElementById("wuas-footer-social");
@@ -3662,7 +3660,6 @@ function hydrateAdminUpdateItem(item, videos = [], darsFolders = [], darsClasses
     return { ...item, link: sanitizeUpdateLink(item.link || ""), imageUrl: getSafeUpdateThumb(item.imageUrl || "") };
 }
 
-let homeUpdatesRequestId = 0;
 async function renderHomeUpdatesInto(container) {
     const section = container?.querySelector("#wuas-home-updates");
     if (!section) return;
@@ -3673,10 +3670,10 @@ async function renderHomeUpdatesInto(container) {
             fetchHomeUpdatesSetting(),
             (videosState.loaded && Array.isArray(videosState.items))
                 ? Promise.resolve(videosState.items)
-                : fetchVideos().catch(() => getCachedVideos() || []),
+                : fetchVideos().catch(() => []),
             (darsState.loaded && Array.isArray(darsState.folders))
                 ? Promise.resolve({ folders: darsState.folders, classes: darsState.classes })
-                : fetchDarsData().catch(() => ({ folders: getCachedDarsFolders() || [], classes: getCachedDarsClasses() || [] }))
+                : fetchDarsData().catch(() => ({ folders: [], classes: [] }))
         ]);
 
         if (reqId !== homeUpdatesRequestId || !section.isConnected) return;
@@ -3691,7 +3688,7 @@ async function renderHomeUpdatesInto(container) {
 
         const resolvedItems = visibleAdminItems.length > 0
             ? visibleAdminItems.map(it => hydrateAdminUpdateItem(it, videos, darsFolders, darsClasses)).filter(Boolean)
-            : (autoItems.length > 0 ? autoItems : [DEMO_UPDATE_ITEM]);
+            : autoItems;
 
         if (resolvedItems.length === 0) {
             section.innerHTML = "";

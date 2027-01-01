@@ -59,6 +59,8 @@ function purgePublicCaches() {
     invalidatePublicContentCaches();
     try {
         const staticKeys = [
+            "nuqtha_cached_articles_v18",
+            "nuqtha_cached_articles_v17",
             "nuqtha_cached_articles_v16",
             "nuqtha_cached_articles_v15",
             "nuqtha_cached_articles_v12",
@@ -82,9 +84,14 @@ function purgePublicCaches() {
                 if (
                     key &&
                     (key.startsWith("nuqtha_cache_book_") ||
+                        key.startsWith("nuqtha_book_") ||
+                        key.startsWith("nuqtha_public_articles_") ||
                         key.startsWith("nuqtha_cached_articles_") ||
                         key.startsWith("nuqtha_article_doc_") ||
-                        key.startsWith("nuqtha_resolved_img_"))
+                        key.startsWith("nuqtha_resolved_img_") ||
+                        key.startsWith("wuas:dars:") ||
+                        key.startsWith("wuas:videos:") ||
+                        key.startsWith("wuas:settings:"))
                 ) {
                     storage.removeItem(key);
                 }

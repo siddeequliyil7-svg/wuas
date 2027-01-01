@@ -8,11 +8,17 @@
 
 import { MAX_MEDIA_DESC_LEN, MAX_MEDIA_TITLE_LEN, sanitizeHttpsUrl, stripHtmlAndControl } from "./media-utils.js";
 
+import { getActiveCacheProjectId } from "./firestore-cache.js";
+
 export const HOME_UPDATES_DOC_ID = "home_updates";
 export const SOCIAL_LINKS_DOC_ID = "social_links";
 
-const HOME_UPDATES_CACHE_KEY = "wuas:settings:home_updates:v1";
-const SOCIAL_LINKS_CACHE_KEY = "wuas:settings:social_links:v1";
+const HOME_UPDATES_CACHE_KEY = "wuas:settings:home_updates:v2";
+const SOCIAL_LINKS_CACHE_KEY = "wuas:settings:social_links:v2";
+const LEGACY_SETTINGS_CACHE_KEYS = [
+    "wuas:settings:home_updates:v1",
+    "wuas:settings:social_links:v1"
+];
 const SETTINGS_CACHE_TTL_MS = 2 * 60 * 1000;
 
 export const SOCIAL_PLATFORMS = [
@@ -209,11 +215,26 @@ export function normalizeHomeUpdatesDoc(rawDoc = {}) {
     return { items };
 }
 
+function purgeLegacySettingsKeys() {
+    try {
+        if (typeof sessionStorage === "undefined") return;
+        LEGACY_SETTINGS_CACHE_KEYS.forEach((k) => {
+            try { sessionStorage.removeItem(k); } catch (_) {}
+        });
+    } catch (_) {}
+}
+
 function readCache(key) {
     try {
+        purgeLegacySettingsKeys();
+        const activeProjectId = getActiveCacheProjectId();
         const raw = typeof sessionStorage !== "undefined" ? sessionStorage.getItem(key) : null;
         if (!raw) return null;
         const parsed = JSON.parse(raw);
+        if (activeProjectId && parsed?.projectId !== activeProjectId) {
+            try { sessionStorage.removeItem(key); } catch (_) {}
+            return null;
+        }
         if (parsed && Date.now() - Number(parsed.savedAt || 0) < SETTINGS_CACHE_TTL_MS) {
             return parsed.data;
         }
@@ -221,16 +242,19 @@ function readCache(key) {
     return null;
 }
 
-function writeCache(key, data) {
+function writeCache(key, data, projectId = "") {
     try {
+        purgeLegacySettingsKeys();
+        const resolvedProjectId = String(projectId || getActiveCacheProjectId() || "").trim();
         if (typeof sessionStorage !== "undefined") {
-            sessionStorage.setItem(key, JSON.stringify({ savedAt: Date.now(), data }));
+            sessionStorage.setItem(key, JSON.stringify({ savedAt: Date.now(), projectId: resolvedProjectId, data }));
         }
     } catch (_) {}
 }
 
 export function clearHomeSettingsCache() {
     try {
+        purgeLegacySettingsKeys();
         if (typeof sessionStorage !== "undefined") {
             sessionStorage.removeItem(HOME_UPDATES_CACHE_KEY);
             sessionStorage.removeItem(SOCIAL_LINKS_CACHE_KEY);
@@ -244,12 +268,12 @@ export async function fetchHomeUpdatesSetting({ forceRefresh = false } = {}) {
         if (cached) return normalizeHomeUpdatesDoc(cached);
     }
     try {
-        const { db, doc, getDoc } = await import("../firebase-config.js");
+        const { db, doc, firebaseConfig, getDoc } = await import("../firebase-config.js");
         const snap = await getDoc(doc(db, "settings", HOME_UPDATES_DOC_ID));
         const normalized = snap && snap.exists()
             ? normalizeHomeUpdatesDoc(snap.data())
             : { items: [] };
-        writeCache(HOME_UPDATES_CACHE_KEY, normalized);
+        writeCache(HOME_UPDATES_CACHE_KEY, normalized, firebaseConfig?.projectId);
         return normalized;
     } catch (_) {
         return { items: [] };
@@ -262,12 +286,12 @@ export async function fetchSocialLinksSetting({ forceRefresh = false } = {}) {
         if (cached) return normalizeSocialLinksDoc(cached);
     }
     try {
-        const { db, doc, getDoc } = await import("../firebase-config.js");
+        const { db, doc, firebaseConfig, getDoc } = await import("../firebase-config.js");
         const snap = await getDoc(doc(db, "settings", SOCIAL_LINKS_DOC_ID));
         const normalized = snap && snap.exists()
             ? normalizeSocialLinksDoc(snap.data())
             : normalizeSocialLinksDoc({});
-        writeCache(SOCIAL_LINKS_CACHE_KEY, normalized);
+        writeCache(SOCIAL_LINKS_CACHE_KEY, normalized, firebaseConfig?.projectId);
         return normalized;
     } catch (_) {
         return normalizeSocialLinksDoc({});

@@ -19,8 +19,11 @@ import {
     stripHtmlAndControl
 } from "./media-utils.js";
 
+import { getActiveCacheProjectId } from "./firestore-cache.js";
+
 export const VIDEO_ITEMS_COLLECTION = "video_items";
-const VIDEOS_CACHE_KEY = "wuas:videos:published:v1";
+const VIDEOS_CACHE_KEY = "wuas:videos:published:v2";
+const LEGACY_VIDEOS_CACHE_KEYS = ["wuas:videos:published:v1"];
 const VIDEOS_CACHE_TTL_MS = 3 * 60 * 1000;
 
 let inFlightVideos = null;
@@ -97,26 +100,46 @@ export function sortVideoItems(items = []) {
     });
 }
 
-function readCache() {
+function purgeLegacyVideoKeys(store) {
+    if (!store || typeof store.removeItem !== "function") return;
+    LEGACY_VIDEOS_CACHE_KEYS.forEach((k) => {
+        try { store.removeItem(k); } catch (_) {}
+    });
+}
+
+function readCache({ allowExpired = false } = {}) {
+    const activeProjectId = getActiveCacheProjectId();
     for (const storeName of ["sessionStorage", "localStorage"]) {
         try {
             const store = typeof globalThis !== "undefined" ? globalThis[storeName] : null;
             if (!store) continue;
+            purgeLegacyVideoKeys(store);
             const raw = store.getItem(VIDEOS_CACHE_KEY);
             if (!raw) continue;
             const parsed = JSON.parse(raw);
-            if (parsed && Array.isArray(parsed.items)) return parsed;
+            if (!parsed || !Array.isArray(parsed.items)) continue;
+            if (activeProjectId && parsed.projectId !== activeProjectId) {
+                try { store.removeItem(VIDEOS_CACHE_KEY); } catch (_) {}
+                continue;
+            }
+            if (!allowExpired && (!parsed.savedAt || Date.now() - Number(parsed.savedAt) >= VIDEOS_CACHE_TTL_MS)) {
+                continue;
+            }
+            return parsed;
         } catch (_) {}
     }
     return null;
 }
 
-function writeCache(items) {
-    const payload = JSON.stringify({ savedAt: Date.now(), items });
+function writeCache(items, projectId = "") {
+    const resolvedProjectId = String(projectId || getActiveCacheProjectId() || "").trim();
+    const payload = JSON.stringify({ savedAt: Date.now(), projectId: resolvedProjectId, items });
     for (const storeName of ["sessionStorage", "localStorage"]) {
         try {
             const store = typeof globalThis !== "undefined" ? globalThis[storeName] : null;
-            if (store) store.setItem(VIDEOS_CACHE_KEY, payload);
+            if (!store) continue;
+            purgeLegacyVideoKeys(store);
+            store.setItem(VIDEOS_CACHE_KEY, payload);
         } catch (_) {}
     }
 }
@@ -125,7 +148,9 @@ export function clearVideosCache() {
     for (const storeName of ["sessionStorage", "localStorage"]) {
         try {
             const store = typeof globalThis !== "undefined" ? globalThis[storeName] : null;
-            if (store) store.removeItem(VIDEOS_CACHE_KEY);
+            if (!store) continue;
+            purgeLegacyVideoKeys(store);
+            store.removeItem(VIDEOS_CACHE_KEY);
         } catch (_) {}
     }
 }
@@ -147,7 +172,7 @@ export async function fetchVideos({ forceRefresh = false, includeDrafts = false 
     }
 
     const task = (async () => {
-        const { collection, db, getDocs, query, where } = await import("../firebase-config.js");
+        const { collection, db, firebaseConfig, getDocs, query, where } = await import("../firebase-config.js");
         const colRef = collection(db, VIDEO_ITEMS_COLLECTION);
         const snap = includeDrafts
             ? await getDocs(colRef)
@@ -158,7 +183,7 @@ export async function fetchVideos({ forceRefresh = false, includeDrafts = false 
                 .filter(Boolean)
         );
         if (!includeDrafts) {
-            writeCache(items);
+            writeCache(items, firebaseConfig?.projectId);
         }
         return items;
     })();

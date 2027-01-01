@@ -21,6 +21,8 @@ import {
     stripHtmlAndControl
 } from "./media-utils.js";
 
+import { getActiveCacheProjectId } from "./firestore-cache.js";
+
 export const DARS_CATEGORIES_COLLECTION = "dars_categories";
 export const DARS_CLASSES_COLLECTION = "dars_classes";
 
@@ -29,8 +31,14 @@ export const DARS_FOLDER_KIND = "dars_folder";
 export const DARS_CLASS_TYPE = "DARS_CLASS";
 export const DARS_FOLDER_PREFIX = "dars-";
 
-const FOLDERS_CACHE_KEY = "wuas:dars:categories:v2";
-const CLASSES_CACHE_KEY = "wuas:dars:classes:v2";
+const FOLDERS_CACHE_KEY = "wuas:dars:categories:v3";
+const CLASSES_CACHE_KEY = "wuas:dars:classes:v3";
+const LEGACY_DARS_CACHE_KEYS = [
+    "wuas:dars:categories:v1",
+    "wuas:dars:categories:v2",
+    "wuas:dars:classes:v1",
+    "wuas:dars:classes:v2"
+];
 const DARS_CACHE_TTL_MS = 3 * 60 * 1000;
 
 export const DARS_ACCENT_PRESETS = [
@@ -206,26 +214,46 @@ export function sortDarsClasses(classes = []) {
     });
 }
 
-function readCache(key) {
+function purgeLegacyDarsKeys(store) {
+    if (!store || typeof store.removeItem !== "function") return;
+    LEGACY_DARS_CACHE_KEYS.forEach((k) => {
+        try { store.removeItem(k); } catch (_) {}
+    });
+}
+
+function readCache(key, { allowExpired = false } = {}) {
+    const activeProjectId = getActiveCacheProjectId();
     for (const storeName of ["sessionStorage", "localStorage"]) {
         try {
             const store = typeof globalThis !== "undefined" ? globalThis[storeName] : null;
             if (!store) continue;
+            purgeLegacyDarsKeys(store);
             const raw = store.getItem(key);
             if (!raw) continue;
             const parsed = JSON.parse(raw);
-            if (parsed && Array.isArray(parsed.items)) return parsed;
+            if (!parsed || !Array.isArray(parsed.items)) continue;
+            if (activeProjectId && parsed.projectId !== activeProjectId) {
+                try { store.removeItem(key); } catch (_) {}
+                continue;
+            }
+            if (!allowExpired && (!parsed.savedAt || Date.now() - Number(parsed.savedAt) >= DARS_CACHE_TTL_MS)) {
+                continue;
+            }
+            return parsed;
         } catch (_) {}
     }
     return null;
 }
 
-function writeCache(key, items) {
-    const payload = JSON.stringify({ savedAt: Date.now(), items });
+function writeCache(key, items, projectId = "") {
+    const resolvedProjectId = String(projectId || getActiveCacheProjectId() || "").trim();
+    const payload = JSON.stringify({ savedAt: Date.now(), projectId: resolvedProjectId, items });
     for (const storeName of ["sessionStorage", "localStorage"]) {
         try {
             const store = typeof globalThis !== "undefined" ? globalThis[storeName] : null;
-            if (store) store.setItem(key, payload);
+            if (!store) continue;
+            purgeLegacyDarsKeys(store);
+            store.setItem(key, payload);
         } catch (_) {}
     }
 }
@@ -235,6 +263,7 @@ export function clearDarsCache() {
         try {
             const store = typeof globalThis !== "undefined" ? globalThis[storeName] : null;
             if (!store) continue;
+            purgeLegacyDarsKeys(store);
             store.removeItem(FOLDERS_CACHE_KEY);
             store.removeItem(CLASSES_CACHE_KEY);
         } catch (_) {}
@@ -262,7 +291,7 @@ export async function fetchDarsFolders({ forceRefresh = false, includeHidden = f
     }
 
     const task = (async () => {
-        const { collection, db, getDocs, query, where } = await import("../firebase-config.js");
+        const { collection, db, firebaseConfig, getDocs, query, where } = await import("../firebase-config.js");
         const colRef = collection(db, DARS_CATEGORIES_COLLECTION);
         const snapshot = includeHidden
             ? await getDocs(colRef)
@@ -273,7 +302,7 @@ export async function fetchDarsFolders({ forceRefresh = false, includeHidden = f
                 .filter(Boolean)
         );
         if (!includeHidden) {
-            writeCache(FOLDERS_CACHE_KEY, folders);
+            writeCache(FOLDERS_CACHE_KEY, folders, firebaseConfig?.projectId);
         }
         return folders;
     })();
@@ -309,7 +338,7 @@ export async function fetchDarsClasses({ forceRefresh = false, includeHidden = f
     }
 
     const task = (async () => {
-        const { collection, db, getDocs, query, where } = await import("../firebase-config.js");
+        const { collection, db, firebaseConfig, getDocs, query, where } = await import("../firebase-config.js");
         const colRef = collection(db, DARS_CLASSES_COLLECTION);
         let q;
         if (includeHidden) {
@@ -326,7 +355,7 @@ export async function fetchDarsClasses({ forceRefresh = false, includeHidden = f
                 .filter(Boolean)
         );
         if (!includeHidden && !categoryId) {
-            writeCache(CLASSES_CACHE_KEY, classes);
+            writeCache(CLASSES_CACHE_KEY, classes, firebaseConfig?.projectId);
         }
         return classes;
     })();
