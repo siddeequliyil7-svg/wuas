@@ -107,7 +107,7 @@
             }
         })();
     </script>
-    <link rel="stylesheet" href="./styles.css?v=16">
+    <link rel="stylesheet" href="./styles.css?v=18">
     <link rel="stylesheet" href="./hero.css" media="print" onload="this.media='all'">
     <link rel="stylesheet" href="./src/app-experience.css" media="print" onload="this.media='all'">
     <link rel="stylesheet" href="./src/install.css" media="print" onload="this.media='all'">
@@ -181,14 +181,14 @@
         <div class="wuas-header-inner">
             <div class="wuas-header-row">
                 <!-- Left: Hamburger Menu + WUAS Logo & Title -->
-                <div class="flex items-center gap-1.5 min-w-0">
-                    <button id="sidebar-toggle-btn" type="button" class="wuas-icon-btn" title="Menu" aria-label="Open Menu" aria-controls="sidebar-drawer" aria-expanded="false">
+                <div class="flex items-center gap-1.5 min-w-0 flex-1">
+                    <button id="sidebar-toggle-btn" type="button" class="wuas-icon-btn flex-shrink-0" title="Menu" aria-label="Open Menu" aria-controls="sidebar-drawer" aria-expanded="false">
                         <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h12M4 18h16" />
                         </svg>
                     </button>
 
-                    <a id="home-link" href="index.html" aria-label="WUAS Home" class="brand-badge wuas-brand focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#0B6E8A]">
+                    <a id="home-link" href="index.html" aria-label="WUAS — Words Of Usthad Abu Shakir" class="brand-badge wuas-brand focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#0B6E8A]">
                         <span class="wuas-logo-mark" aria-hidden="true">
                             <svg viewBox="0 0 64 64" fill="none">
                                 <rect width="64" height="64" rx="16" fill="#0B6E8A" />
@@ -196,7 +196,12 @@
                                 <circle cx="32" cy="15.5" r="2.75" fill="#9BD7E6" />
                             </svg>
                         </span>
-                        <span class="wuas-wordmark">WUAS</span>
+                        <span class="wuas-brand-text flex flex-col justify-center min-w-0">
+                            <span class="wuas-wordmark block leading-none">WUAS</span>
+                            <span id="wuas-brand-subtitle" class="wuas-brand-subtitle block text-[10px] sm:text-[11px] leading-[1.15] whitespace-nowrap overflow-hidden text-ellipsis" data-full-text="Words Of Usthad Abu Shakir" translate="no">
+                                <span class="wuas-brand-subtitle-typed" data-wuas-brand-typed>Words Of Usthad Abu Shakir</span>
+                            </span>
+                        </span>
                     </a>
                 </div>
 

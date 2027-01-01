@@ -5577,8 +5577,10 @@ body.wuas-body {
 }
 
 .wuas-header-row {
-    height: var(--wuas-header-h);
+    min-height: 58px;
+    padding-block: 4px;
     display: flex;
+    flex-wrap: nowrap;
     align-items: center;
     justify-content: space-between;
     gap: 8px;
@@ -5587,12 +5589,14 @@ body.wuas-body {
 .wuas-brand {
     display: inline-flex;
     align-items: center;
-    gap: 9px;
+    gap: 8px;
+    min-width: 0;
+    max-width: 100%;
     min-height: 44px;
     text-decoration: none;
-    flex-shrink: 0;
+    flex-shrink: 1;
     border-radius: 12px;
-    padding: 4px 8px 4px 2px;
+    padding: 3px 4px 3px 2px;
     transition: opacity 0.18s ease;
 }
 
@@ -5620,13 +5624,63 @@ body.wuas-body {
     border-radius: 8px;
 }
 
+.wuas-brand-text {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    min-width: 0;
+    gap: 2px;
+}
+
 .wuas-wordmark {
-    font-family: 'Noto Sans Malayalam', system-ui, sans-serif;
-    font-size: 1.08rem;
-    font-weight: 700;
-    letter-spacing: 0.04em;
+    display: block;
+    font-family: 'Plus Jakarta Sans', 'Inter', 'Noto Sans Malayalam', system-ui, sans-serif;
+    font-size: 1.05rem;
+    font-weight: 800;
+    letter-spacing: 0.03em;
     color: var(--wuas-ink);
-    line-height: 1;
+    line-height: 1.05;
+}
+
+.wuas-brand-subtitle {
+    display: block;
+    min-height: 13px;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    font-family: 'Plus Jakarta Sans', 'Inter', 'Noto Sans Malayalam', system-ui, -apple-system, sans-serif;
+    font-size: 10px;
+    font-weight: 600;
+    letter-spacing: 0.02em;
+    line-height: 1.15;
+    color: var(--wuas-muted);
+    white-space: nowrap;
+}
+
+@media (min-width: 400px) {
+    .wuas-brand-subtitle {
+        font-size: 11px;
+    }
+}
+
+.wuas-brand-subtitle-typed {
+    display: inline;
+    white-space: nowrap;
+}
+
+.wuas-brand-subtitle[data-typing="true"] .wuas-brand-subtitle-typed {
+    border-right: 1.5px solid currentColor;
+    padding-right: 2px;
+    animation: wuasTypeCaret 0.65s step-end infinite;
+}
+
+@keyframes wuasTypeCaret {
+    0%, 100% {
+        border-right-color: currentColor;
+    }
+    50% {
+        border-right-color: transparent;
+    }
 }
 
 .wuas-icon-btn {

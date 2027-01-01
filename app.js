@@ -622,6 +622,7 @@ function initApp() {
     setupBooksNavLink();
     setupMoreDropdown();
     setupHomeLink();
+    setupBrandSubtitleTypewriter();
     setupSidebarDrawer();
     setupDrawerProfileButton();
     setupSearch();
@@ -670,6 +671,83 @@ if (document.readyState === "loading") {
     document.addEventListener("DOMContentLoaded", initApp);
 } else {
     initApp();
+}
+
+function setupBrandSubtitleTypewriter() {
+    const container = document.getElementById("wuas-brand-subtitle");
+    const typedEl = container?.querySelector("[data-wuas-brand-typed]");
+    if (!container || !typedEl || container.dataset.typewriterBound === "true") return;
+    container.dataset.typewriterBound = "true";
+
+    const fullText = (container.dataset.fullText || typedEl.textContent || "Words Of Usthad Abu Shakir").trim();
+    const REPEAT_INTERVAL_MS = 2 * 60 * 1000;
+    const CHAR_DELAY_MS = 52;
+    const prefersReducedMotion = typeof window !== "undefined" &&
+        typeof window.matchMedia === "function" &&
+        window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+    if (prefersReducedMotion || !fullText) {
+        typedEl.textContent = fullText;
+        container.dataset.typing = "false";
+        return;
+    }
+
+    let stepTimer = null;
+    let repeatTimer = null;
+    let runToken = 0;
+
+    function clearTypingTimer() {
+        if (stepTimer) {
+            clearTimeout(stepTimer);
+            stepTimer = null;
+        }
+    }
+
+    function playTypewriter() {
+        clearTypingTimer();
+        const myToken = ++runToken;
+        if (document.hidden) {
+            typedEl.textContent = fullText;
+            container.dataset.typing = "false";
+            return;
+        }
+
+        let index = 0;
+        typedEl.textContent = "";
+        container.dataset.typing = "true";
+
+        function typeNextChar() {
+            if (myToken !== runToken) return;
+            index += 1;
+            typedEl.textContent = fullText.slice(0, index);
+            if (index < fullText.length) {
+                stepTimer = setTimeout(typeNextChar, CHAR_DELAY_MS);
+            } else {
+                stepTimer = setTimeout(() => {
+                    if (myToken === runToken) container.dataset.typing = "false";
+                }, 450);
+            }
+        }
+
+        stepTimer = setTimeout(typeNextChar, 90);
+    }
+
+    playTypewriter();
+    repeatTimer = setInterval(playTypewriter, REPEAT_INTERVAL_MS);
+
+    document.addEventListener("visibilitychange", () => {
+        if (!document.hidden && container.dataset.typing !== "true") {
+            typedEl.textContent = fullText;
+        }
+    });
+
+    window.addEventListener("pagehide", () => {
+        clearTypingTimer();
+        if (repeatTimer) {
+            clearInterval(repeatTimer);
+            repeatTimer = null;
+        }
+    }, { once: true });
 }
 
 /* ═══════════ Navbar Dropdown & Link Setup ═══════════ */

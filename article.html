@@ -999,8 +999,33 @@
             return /^story\/[^/]+\/[^/]+/i.test(cleanSlug);
         }
 
+        function getPrimaryBodyText(docObj) {
+            if (!docObj || typeof docObj !== "object") return "";
+            const candidates = [docObj.content, docObj.body, docObj.articleBody, docObj.text, docObj.html];
+            for (const val of candidates) {
+                if (typeof val === "string" && val.trim().length > 0) return val.trim();
+            }
+            return "";
+        }
+
+        function getFallbackBodyText(docObj) {
+            if (!docObj || typeof docObj !== "object") return "";
+            const candidates = [
+                docObj.introduction,
+                docObj.intro,
+                docObj.description,
+                docObj.summary,
+                docObj.storedExcerpt,
+                docObj.excerpt
+            ];
+            for (const val of candidates) {
+                if (typeof val === "string" && val.trim().length > 0) return val.trim();
+            }
+            return "";
+        }
+
         function hasUsableBody(docObj) {
-            return Boolean(docObj && typeof docObj.content === "string" && docObj.content.trim().length > 0);
+            return getPrimaryBodyText(docObj).length > 0;
         }
 
         // Search across all cached storage pools (memory, sessionStorage, localStorage, public collections) and fallback data
@@ -2882,7 +2907,13 @@
                         try {
                             const fullDoc = await fetchTargetDocument(currentDoc.id, controller.signal);
                             if (fullDoc) {
-                                if (hasUsableBody(fullDoc)) currentDoc.content = fullDoc.content;
+                                const fullBody = getPrimaryBodyText(fullDoc);
+                                if (fullBody) currentDoc.content = fullBody;
+                                const fullExcerpt = getFallbackBodyText(fullDoc);
+                                if (fullExcerpt && !getFallbackBodyText(currentDoc)) {
+                                    currentDoc.excerpt = fullDoc.excerpt || fullExcerpt;
+                                    if (fullDoc.storedExcerpt) currentDoc.storedExcerpt = fullDoc.storedExcerpt;
+                                }
                                 const fullCoverUrl = getArticleImageUrl(fullDoc, "");
                                 if (fullCoverUrl && !getArticleImageUrl(currentDoc, "")) {
                                     currentDoc.imageUrl = fullCoverUrl;
@@ -3817,11 +3848,17 @@
             const contentStyleAttr = contentStyle;
 
             // If article content was not loaded (e.g. from lightweight feed), fetch full body content unless caller already fetched or is streaming it
-            if (!options.skipBodyFetch && (!article.content || !article.content.trim()) && article.id) {
+            if (!options.skipBodyFetch && !hasUsableBody(article) && article.id) {
                 try {
                     const fullDoc = await fetchTargetDocument(article.id, undefined, { forceRetry: Boolean(options.forceRetry) });
-                    if (fullDoc && fullDoc.content) {
-                        article.content = fullDoc.content;
+                    if (fullDoc) {
+                        const fullBody = getPrimaryBodyText(fullDoc);
+                        if (fullBody) article.content = fullBody;
+                        const fullExcerpt = getFallbackBodyText(fullDoc);
+                        if (fullExcerpt && !getFallbackBodyText(article)) {
+                            article.excerpt = fullDoc.excerpt || fullExcerpt;
+                            if (fullDoc.storedExcerpt) article.storedExcerpt = fullDoc.storedExcerpt;
+                        }
                         const fullCoverUrl = getArticleImageUrl(fullDoc, "");
                         if (fullCoverUrl && !articleImageUrl) {
                             article.imageUrl = fullCoverUrl;
@@ -3846,7 +3883,10 @@
                 } catch (_) {}
             }
 
-            const bodyContent = (article.content || "").trim();
+            const primaryBody = getPrimaryBodyText(article);
+            const fallbackBody = primaryBody ? "" : getFallbackBodyText(article);
+            const isExcerptFallback = !primaryBody && Boolean(fallbackBody);
+            const bodyContent = primaryBody || fallbackBody;
             if (!bodyContent) {
 
                 const isRateLimited = lastFetchErrorState.rateLimited || checkIsRateLimited({ scope: "foreground" });
@@ -3881,7 +3921,7 @@
                         lastFetchErrorState = { rateLimited: false, failed: false };
                         try {
                             const refreshed = await fetchTargetDocument(article.id, undefined, { forceRetry: true });
-                            if (refreshed && hasUsableBody(refreshed)) {
+                            if (refreshed && (hasUsableBody(refreshed) || getFallbackBodyText(refreshed))) {
                                 await renderArticle(refreshed, allArticles, { skipBodyFetch: true });
                                 return;
                             }
@@ -4050,10 +4090,10 @@
 
                     return `<p class="reading-p mb-4" ${contentStyle || contentStyleAttr || ""}>${formatted}</p>`;
                 })
-                .join('');
+                .join('') + (isExcerptFallback ? `<p class="mt-4 text-xs text-[var(--text-muted)] italic font-english">Showing article summary — full article text has not been added to this record yet.</p>` : "");
 
             // 3-Stage Reading Activity Tracker (Instant View, 5s Engaged, 80% Full Read) + Server-Side View Counter
-            if (hasUsableBody(article) && !checkIsRateLimited({ scope: "background" })) {
+            if ((hasUsableBody(article) || isExcerptFallback) && !checkIsRateLimited({ scope: "background" })) {
                 const activeParentBook = parentBook || resolvedParentBook || null;
                 const isChapterView = Boolean(
                     activeParentBook ||
