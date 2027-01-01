@@ -387,6 +387,22 @@
                                 </div>
                             </div>
                         </div>
+                        <div class="md:col-span-2 p-3.5 rounded-2xl border border-[#ebdccb] bg-[#fbf7ee]/60 space-y-2.5">
+                            <div class="flex items-center justify-between gap-2 flex-wrap">
+                                <label for="art-audio-url" class="block text-xs font-bold uppercase tracking-wider text-[#4a3c33] font-english">Voice Audio <span class="text-[#8c7a6b] font-normal normal-case">(Optional — MP3, M4A, AAC)</span></label>
+                                <div class="flex items-center gap-2">
+                                    <label for="art-audio-file" class="inline-flex items-center gap-1.5 min-h-[38px] px-3 py-1.5 rounded-xl bg-[#0B6E8A] hover:bg-[#095970] text-white text-xs font-bold cursor-pointer transition whitespace-nowrap">
+                                        <span>Upload Audio</span>
+                                    </label>
+                                    <input id="art-audio-file" type="file" accept=".mp3,.m4a,.aac,audio/mpeg,audio/mp4,audio/x-m4a,audio/aac" class="hidden">
+                                    <button type="button" id="art-audio-clear-btn" class="hidden min-h-[38px] px-3 py-1.5 rounded-xl border border-rose-200 bg-white hover:bg-rose-50 text-rose-700 text-xs font-bold cursor-pointer transition whitespace-nowrap">Remove</button>
+                                </div>
+                            </div>
+                            <input id="art-audio-url" type="url" placeholder="https://... (uploaded automatically or paste HTTPS MP3/M4A/AAC URL)" class="w-full text-sm p-3 rounded-xl border border-[#ebdccb] focus:outline-none focus:border-[#0B6E8A] transition bg-white">
+                            <p id="art-audio-hint" class="text-[11px] text-[#6d5d51]">Tip: Use <strong>64–96 kbps mono MP3 or AAC</strong> to save storage and bandwidth. Direct upload supports MP3/M4A/AAC up to 4 MB.</p>
+                            <p id="art-audio-status" class="hidden text-[11px] font-semibold" role="status" aria-live="polite"></p>
+                            <audio id="art-audio-preview" controls preload="none" class="hidden w-full h-10"></audio>
+                        </div>
                     </div>
 
                     <!-- Image Uploads: Cover Photo & Thumbnail / OG Image -->
@@ -907,6 +923,24 @@
                                     </label>
                                     <textarea id="book-meta-intro" name="book-meta-intro" rows="4" placeholder="പുസ്തകത്തിന്റെ ആമുഖം, രചയിതാവിന്റെ സന്ദേശം അല്ലെങ്കിൽ സംഗ്രഹം ഇവിടെ എഴുതുക..." class="w-full text-xs p-3 rounded-xl border border-blue-200 focus:border-blue-600 outline-none bg-white font-['Noto_Sans_Malayalam'] leading-relaxed"></textarea>
                                     <p id="book-intro-error" class="hidden text-[11px] font-bold text-rose-600 mt-1"></p>
+                                </div>
+
+                                <!-- Optional Book Voice Audio -->
+                                <div class="p-3.5 rounded-2xl border border-blue-200 bg-blue-50/50 space-y-2">
+                                    <div class="flex items-center justify-between gap-2 flex-wrap">
+                                        <label for="book-audio-url" class="block text-[11px] font-bold uppercase tracking-wider text-blue-950">Voice Audio <span class="text-blue-700/80 font-normal normal-case">(Optional — MP3, M4A, AAC)</span></label>
+                                        <div class="flex items-center gap-2">
+                                            <label for="book-audio-file" class="inline-flex items-center gap-1.5 min-h-[38px] px-3 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold cursor-pointer transition whitespace-nowrap">
+                                                <span>Upload Audio</span>
+                                            </label>
+                                            <input id="book-audio-file" type="file" accept=".mp3,.m4a,.aac,audio/mpeg,audio/mp4,audio/x-m4a,audio/aac" class="hidden">
+                                            <button type="button" id="book-audio-clear-btn" class="hidden min-h-[38px] px-3 py-1.5 rounded-xl border border-rose-200 bg-white hover:bg-rose-50 text-rose-700 text-xs font-bold cursor-pointer transition whitespace-nowrap">Remove</button>
+                                        </div>
+                                    </div>
+                                    <input id="book-audio-url" type="url" placeholder="https://... (uploaded automatically or paste HTTPS MP3/M4A/AAC URL)" class="w-full text-xs p-2.5 rounded-xl border border-blue-200 focus:border-blue-600 outline-none bg-white">
+                                    <p id="book-audio-hint" class="text-[10px] text-blue-900/80">Tip: Use <strong>64–96 kbps mono MP3 or AAC</strong> to save storage and bandwidth. Direct upload supports MP3/M4A/AAC up to 4 MB.</p>
+                                    <p id="book-audio-status" class="hidden text-[11px] font-semibold" role="status" aria-live="polite"></p>
+                                    <audio id="book-audio-preview" controls preload="none" class="hidden w-full h-10"></audio>
                                 </div>
                             </div>
                         </div>

@@ -722,6 +722,10 @@ export function validateAndSanitizeArticleForSave(raw, options = {}) {
     const price = !isNaN(raw.price) && Number(raw.price) >= 0 ? Number(raw.price) : 0;
     const apkUrl = sanitizeUrl(raw.apkUrl, "");
     const videoUrl = sanitizeUrl(raw.videoUrl || raw.youtubeUrl || "", "");
+    const rawAudioCandidate = sanitizeUrl(raw.audioUrl || "", "");
+    const audioUrl = rawAudioCandidate && (/^https:\/\//i.test(rawAudioCandidate) || (rawAudioCandidate.startsWith("/") && !rawAudioCandidate.startsWith("//")))
+        ? rawAudioCandidate
+        : "";
     const mediaUrl = sanitizeUrl(raw.mediaUrl || "", "");
     const externalUrl = sanitizeUrl(raw.externalUrl || "", "");
 
@@ -787,6 +791,7 @@ export function validateAndSanitizeArticleForSave(raw, options = {}) {
         price,
         apkUrl,
         ...(videoUrl ? { videoUrl, youtubeUrl: videoUrl } : {}),
+        ...(audioUrl ? { audioUrl } : {}),
         ...(mediaUrl ? { mediaUrl } : {}),
         ...(externalUrl ? { externalUrl } : {}),
         date
@@ -938,6 +943,10 @@ export function normalizeArticleDoc(rawDoc, docId = "") {
     const price = !isNaN(rawDoc.price) && Number(rawDoc.price) >= 0 ? Number(rawDoc.price) : 0;
     const apkUrl = sanitizeUrl(rawDoc.apkUrl, "");
     const videoUrl = sanitizeUrl(rawDoc.videoUrl || rawDoc.youtubeUrl || "", "");
+    const rawAudioCandidate = sanitizeUrl(rawDoc.audioUrl || "", "");
+    const audioUrl = rawAudioCandidate && (/^https:\/\//i.test(rawAudioCandidate) || (rawAudioCandidate.startsWith("/") && !rawAudioCandidate.startsWith("//")))
+        ? rawAudioCandidate
+        : "";
     const mediaUrl = sanitizeUrl(rawDoc.mediaUrl || "", "");
     const externalUrl = sanitizeUrl(rawDoc.externalUrl || "", "");
 
@@ -992,6 +1001,7 @@ export function normalizeArticleDoc(rawDoc, docId = "") {
         apkUrl,
         videoUrl,
         youtubeUrl: sanitizeUrl(rawDoc.youtubeUrl || videoUrl, ""),
+        audioUrl,
         mediaUrl,
         externalUrl,
         date,

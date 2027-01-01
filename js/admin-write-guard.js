@@ -13,6 +13,7 @@ import {
     normalizeUploadedMimeType,
     uploadImageViaServerApi
 } from "./admin-storage-images.js";
+import { uploadAudioViaServerApi } from "./admin-storage-audio.js";
 
 async function requireFirebaseAdminAuth() {
     const user = await assertApprovedAdmin();
@@ -154,6 +155,24 @@ export function uploadFile(file, path, options = {}) {
     }, [file, path, options], {
         loadingText: "Uploading...",
         successMsg: "Upload complete.",
+        progressArgumentIndex: 2,
+        passAuthContext: true,
+        logError: false,
+        showErrorToast: options.showErrorToast
+    });
+}
+
+export function uploadAudioFile(file, path, options = {}) {
+    return runAdminWrite(async ({ idToken }, fileInput, uploadPath, uploadOptions = {}) => {
+        return uploadAudioViaServerApi({
+            file: fileInput,
+            path: uploadPath,
+            idToken,
+            ...uploadOptions
+        });
+    }, [file, path, options], {
+        loadingText: "Uploading audio...",
+        successMsg: "Voice audio uploaded.",
         progressArgumentIndex: 2,
         passAuthContext: true,
         logError: false,

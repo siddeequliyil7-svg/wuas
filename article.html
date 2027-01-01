@@ -537,6 +537,9 @@
                 </div>
             </div>
 
+            <!-- Optional Compact Voice Audio Player (rendered only when audioUrl is present) -->
+            <div id="art-audio-player-wrap" class="hidden"></div>
+
             <!-- Full Article Body -->
             <div id="article-content">
                 <div id="art-content" class="article-body"></div>
@@ -3251,6 +3254,7 @@
                             </div>
                         </div>
                     </article>
+                    ${buildVoiceAudioPlayerHtml(book.audioUrl, cleanTitle)}
                     ${isLocked ? `
                         <div id="book-unlock-card" class="book-unlock-card ${isFree ? 'is-free' : ''}">
                             <div class="book-unlock-copy">
@@ -3573,6 +3577,60 @@
         }
 
         // ═══════════ STANDARD ARTICLE RENDERER ═══════════
+        function sanitizeVoiceAudioUrl(rawUrl = "") {
+            const s = String(rawUrl || "").trim();
+            if (!s || /^(?:javascript|vbscript|data|blob|file):/i.test(s)) return "";
+            if (/^https:\/\//i.test(s)) {
+                try {
+                    const parsed = new URL(s);
+                    return parsed.protocol === "https:" ? parsed.toString() : "";
+                } catch (_) {
+                    return "";
+                }
+            }
+            if (s.startsWith("/") && !s.startsWith("//")) return s;
+            return "";
+        }
+
+        function escapeAudioAttr(str = "") {
+            return String(str || "")
+                .replace(/&/g, "&amp;")
+                .replace(/"/g, "&quot;")
+                .replace(/</g, "&lt;")
+                .replace(/>/g, "&gt;");
+        }
+
+        function buildVoiceAudioPlayerHtml(rawAudioUrl, title = "") {
+            const safeUrl = sanitizeVoiceAudioUrl(rawAudioUrl);
+            if (!safeUrl) return "";
+            const label = title ? `Listen to ${title}` : "Listen to voice audio";
+            return `
+                <div class="wuas-voice-audio-player my-3 px-3.5 py-2.5 rounded-2xl border border-[var(--border)] dark:border-white/15 bg-white/90 dark:bg-[#151724] shadow-2xs flex flex-col gap-1.5" role="region" aria-label="${escapeAudioAttr(label)}">
+                    <div class="flex items-center gap-2 text-[11px] font-bold uppercase tracking-wider text-[#0B6E8A] dark:text-[#7DD3FC] font-english">
+                        <svg class="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/><line x1="8" y1="23" x2="16" y2="23"/></svg>
+                        <span>Voice Audio</span>
+                    </div>
+                    <audio controls preload="none" src="${escapeAudioAttr(safeUrl)}" class="w-full h-10" aria-label="${escapeAudioAttr(label)}"></audio>
+                </div>`;
+        }
+
+        function syncArticleVoiceAudioPlayer(rawAudioUrl, title = "") {
+            const wrap = document.getElementById("art-audio-player-wrap");
+            if (!wrap) return;
+            const prevAudio = wrap.querySelector("audio");
+            if (prevAudio) {
+                try { prevAudio.pause(); } catch (_) {}
+            }
+            const html = buildVoiceAudioPlayerHtml(rawAudioUrl, title);
+            if (!html) {
+                wrap.innerHTML = "";
+                wrap.classList.add("hidden");
+            } else {
+                wrap.innerHTML = html;
+                wrap.classList.remove("hidden");
+            }
+        }
+
         async function renderArticle(article, allArticles = [], options = {}) {
             if (!article || !isPubliclyPublished(article)) return;
             allArticles = Array.isArray(allArticles) ? allArticles.filter(isPubliclyPublished) : [];
@@ -3794,6 +3852,8 @@
                     excerptContainer.classList.add('hidden');
                 }
             }
+
+            syncArticleVoiceAudioPlayer(article.audioUrl, String(article.title || "").replace(/[*_#~`]/g, "").trim());
 
             // Render Prev / Next Chapter Navigation if part of a book
             const chapterNavEl = document.getElementById('art-chapter-nav');

@@ -17,7 +17,8 @@ import {
     signOutUser
 } from "./js/auth-system.js";
 import { assertApprovedAdmin, runAction } from "./js/admin-actions.js";
-import { addDoc, setDoc, updateDoc, deleteDoc, uploadImageDataUrl, uploadFile, getAdminWriteErrorMessage } from "./js/admin-write-guard.js";
+import { addDoc, setDoc, updateDoc, deleteDoc, uploadImageDataUrl, uploadFile, uploadAudioFile, getAdminWriteErrorMessage } from "./js/admin-write-guard.js";
+import { sanitizeAudioUrl } from "./js/admin-storage-audio.js";
 import {
     getAdminImageFields,
     resolveAdminImageFallback,
@@ -1584,6 +1585,103 @@ function initArticleForm() {
 
     initAdminExcerptControls();
     initAdminVideoUrlPreview();
+    initAdminAudioControl({
+        fileInputId: "art-audio-file",
+        urlInputId: "art-audio-url",
+        clearBtnId: "art-audio-clear-btn",
+        statusId: "art-audio-status",
+        previewId: "art-audio-preview",
+        pathPrefix: "audio/articles"
+    });
+    initAdminAudioControl({
+        fileInputId: "book-audio-file",
+        urlInputId: "book-audio-url",
+        clearBtnId: "book-audio-clear-btn",
+        statusId: "book-audio-status",
+        previewId: "book-audio-preview",
+        pathPrefix: "audio/books"
+    });
+}
+
+function syncAdminAudioPreview(urlInputId, clearBtnId, previewId, rawValue = null) {
+    const urlInput = document.getElementById(urlInputId);
+    const clearBtn = document.getElementById(clearBtnId);
+    const preview = document.getElementById(previewId);
+    const candidate = rawValue !== null ? String(rawValue || "").trim() : String(urlInput?.value || "").trim();
+    const safeUrl = sanitizeAudioUrl(candidate);
+    if (clearBtn) clearBtn.classList.toggle("hidden", !candidate);
+    if (preview) {
+        if (safeUrl) {
+            if (preview.getAttribute("src") !== safeUrl) {
+                preview.setAttribute("src", safeUrl);
+            }
+            preview.classList.remove("hidden");
+        } else {
+            try { preview.pause(); } catch (_) {}
+            preview.removeAttribute("src");
+            preview.classList.add("hidden");
+        }
+    }
+}
+
+function initAdminAudioControl({ fileInputId, urlInputId, clearBtnId, statusId, previewId, pathPrefix }) {
+    const fileInput = document.getElementById(fileInputId);
+    const urlInput = document.getElementById(urlInputId);
+    const clearBtn = document.getElementById(clearBtnId);
+    const statusEl = document.getElementById(statusId);
+    if (!urlInput) return;
+
+    const setStatus = (msg, tone = "info") => {
+        if (!statusEl) return;
+        statusEl.textContent = msg || "";
+        statusEl.classList.toggle("hidden", !msg);
+        statusEl.classList.remove("text-emerald-700", "text-rose-600", "text-slate-600");
+        statusEl.classList.add(
+            tone === "success" ? "text-emerald-700" : tone === "error" ? "text-rose-600" : "text-slate-600"
+        );
+    };
+
+    urlInput.addEventListener("input", () => {
+        syncAdminAudioPreview(urlInputId, clearBtnId, previewId);
+        const val = urlInput.value.trim();
+        if (val && !sanitizeAudioUrl(val)) {
+            setStatus("Please enter a valid HTTPS audio URL (MP3, M4A, or AAC).", "error");
+        } else {
+            setStatus("");
+        }
+    });
+
+    clearBtn?.addEventListener("click", () => {
+        urlInput.value = "";
+        if (fileInput) fileInput.value = "";
+        syncAdminAudioPreview(urlInputId, clearBtnId, previewId, "");
+        setStatus("");
+    });
+
+    fileInput?.addEventListener("change", async () => {
+        const file = fileInput.files?.[0];
+        if (!file) return;
+        const safeName = String(file.name || "voice-audio.mp3").replace(/[^a-zA-Z0-9._-]/g, "-").slice(-80);
+        const uploadPath = `${pathPrefix}/${Date.now()}-${safeName}`;
+        setStatus("Uploading voice audio to Vercel Blob...", "info");
+        try {
+            const result = await uploadAudioFile(file, uploadPath, {
+                onProgress: (p) => {
+                    if (p?.message) setStatus(p.message, "info");
+                }
+            });
+            if (result?.url) {
+                urlInput.value = result.url;
+                syncAdminAudioPreview(urlInputId, clearBtnId, previewId, result.url);
+                setStatus("Voice audio uploaded. Save/publish to attach it.", "success");
+            }
+        } catch (err) {
+            console.warn("[AdminAudio] Upload failed:", err);
+            setStatus(err?.message || "Audio upload failed. Tip: use 64–96 kbps mono MP3/AAC (max 4 MB).", "error");
+        } finally {
+            fileInput.value = "";
+        }
+    });
 }
 
 function initAdminVideoUrlPreview() {
@@ -1706,6 +1804,11 @@ async function handleFormSubmit(event) {
         const authorId = window.currentUser?.uid || localStorage.getItem("nuqtha_admin_uid") || "admin";
         const rawTranscription = document.getElementById("art-transcription")?.value || "";
         const rawVideoUrl = (document.getElementById("art-video-url")?.value || "").trim();
+        const rawAudioInput = (document.getElementById("art-audio-url")?.value || "").trim();
+        const rawAudioUrl = sanitizeAudioUrl(rawAudioInput);
+        if (rawAudioInput && !rawAudioUrl) {
+            throw new Error("Voice audio URL must be a valid HTTPS link.");
+        }
         const rawExcerpt = document.getElementById("art-excerpt")?.value || "";
         const typedExcerpt = rawExcerpt.trim();
         const rawContent = document.getElementById("art-content")?.value || "";
@@ -1853,6 +1956,7 @@ async function handleFormSubmit(event) {
             status: contentStatus,
             videoUrl: rawVideoUrl,
             youtubeUrl: rawVideoUrl,
+            audioUrl: rawAudioUrl,
             date: new Date().toLocaleDateString("en-GB")
         }, { imageWillBeUploaded: articleImageChanged || !editingArticleId });
         Object.assign(sanitized, imageFields);
@@ -1880,6 +1984,7 @@ async function handleFormSubmit(event) {
                 excerpt: typedExcerpt,
                 videoUrl: rawVideoUrl,
                 youtubeUrl: rawVideoUrl,
+                audioUrl: rawAudioUrl,
                 ...imageFields,
                 publishedAt: contentStatus === "published" ? serverTimestamp() : null,
                 updatedAt: serverTimestamp()
@@ -2106,6 +2211,16 @@ function resetFormFields() {
         videoUrlInput.value = "";
         videoUrlInput.dispatchEvent(new Event("input"));
     }
+    const artAudioUrlInput = document.getElementById("art-audio-url");
+    if (artAudioUrlInput) artAudioUrlInput.value = "";
+    const artAudioFileInput = document.getElementById("art-audio-file");
+    if (artAudioFileInput) artAudioFileInput.value = "";
+    const artAudioStatusEl = document.getElementById("art-audio-status");
+    if (artAudioStatusEl) {
+        artAudioStatusEl.textContent = "";
+        artAudioStatusEl.classList.add("hidden");
+    }
+    syncAdminAudioPreview("art-audio-url", "art-audio-clear-btn", "art-audio-preview", "");
     if (typeof updateAdminExcerptUI === "function") {
         updateAdminExcerptUI();
     }
@@ -2191,6 +2306,11 @@ window.startEditArticle = function (id) {
     if (videoUrlInput) {
         videoUrlInput.value = art.videoUrl || art.youtubeUrl || "";
         videoUrlInput.dispatchEvent(new Event("input"));
+    }
+    const artAudioUrlInput = document.getElementById("art-audio-url");
+    if (artAudioUrlInput) {
+        artAudioUrlInput.value = art.audioUrl || "";
+        syncAdminAudioPreview("art-audio-url", "art-audio-clear-btn", "art-audio-preview", art.audioUrl || "");
     }
     if (excerptInput) {
         excerptInput.value = art.storedExcerpt || (art.hasCustomExcerpt ? art.excerpt : "") || art.excerpt || "";
@@ -3178,6 +3298,11 @@ async function handleSaveBookStep1(e) {
         const isPremium = bookTypeValue === "premium" || (isPremiumToggle ? isPremiumToggle.checked : false);
         const priceVal = parseFloat(document.getElementById("book-meta-price")?.value) || 0;
         const apkUrlVal = (document.getElementById("book-meta-apk-url")?.value || "").trim();
+        const rawBookAudioInput = (document.getElementById("book-audio-url")?.value || "").trim();
+        const bookAudioUrlVal = sanitizeAudioUrl(rawBookAudioInput);
+        if (rawBookAudioInput && !bookAudioUrlVal) {
+            throw new Error("Book voice audio URL must be a valid HTTPS link.");
+        }
         const orderRaw = (document.getElementById("book-meta-order")?.value || "").trim();
         const parsedOrder = orderRaw !== "" && Number.isFinite(Number(orderRaw)) ? Math.max(1, Math.round(Number(orderRaw))) : null;
         const resolvedOrder = parsedOrder !== null
@@ -3210,6 +3335,7 @@ async function handleSaveBookStep1(e) {
             isPremium,
             price: isPremium ? (priceVal || 49) : 0,
             apkUrl: apkUrlVal,
+            audioUrl: bookAudioUrlVal,
             placement: "AUTO",
             priority: resolvedOrder,
             order: resolvedOrder,
@@ -3250,6 +3376,7 @@ async function handleSaveBookStep1(e) {
             isPremium: isPremium,
             price: isPremium ? (priceVal || 49) : 0,
             apkUrl: apkUrlVal,
+            audioUrl: bookAudioUrlVal,
             placement: "AUTO",
             priority: resolvedOrder,
             order: resolvedOrder,
@@ -3292,6 +3419,7 @@ async function handleSaveBookStep1(e) {
             description: intro,
             introduction: intro,
             excerpt: intro,
+            audioUrl: bookAudioUrlVal,
             ...bookImageFields,
             date: dateVal,
             visible: existing?.visible !== false,
@@ -3583,6 +3711,16 @@ function resetBookManagerForm() {
     if (orderInput) orderInput.value = "";
     const apkUrlInput = document.getElementById("book-meta-apk-url");
     if (apkUrlInput) apkUrlInput.value = "";
+    const bookAudioUrlInput = document.getElementById("book-audio-url");
+    if (bookAudioUrlInput) bookAudioUrlInput.value = "";
+    const bookAudioFileInput = document.getElementById("book-audio-file");
+    if (bookAudioFileInput) bookAudioFileInput.value = "";
+    const bookAudioStatusEl = document.getElementById("book-audio-status");
+    if (bookAudioStatusEl) {
+        bookAudioStatusEl.textContent = "";
+        bookAudioStatusEl.classList.add("hidden");
+    }
+    syncAdminAudioPreview("book-audio-url", "book-audio-clear-btn", "book-audio-preview", "");
     const bookSlugInput = document.getElementById("book-meta-slug");
     if (bookSlugInput) {
         bookSlugInput.value = "";
@@ -3673,6 +3811,11 @@ function selectActiveBook(bookName, bookId = "") {
     }
     const apkUrlInput = document.getElementById("book-meta-apk-url");
     if (apkUrlInput) apkUrlInput.value = bookCover?.apkUrl || "";
+    const bookAudioUrlInput = document.getElementById("book-audio-url");
+    if (bookAudioUrlInput) {
+        bookAudioUrlInput.value = bookCover?.audioUrl || "";
+        syncAdminAudioPreview("book-audio-url", "book-audio-clear-btn", "book-audio-preview", bookCover?.audioUrl || "");
+    }
 
     const rawActiveCoverUrl = bookCover ? getArticleImageUrl(bookCover, "") : "";
     const activeCoverUrl = isPlaceholderImageUrl(rawActiveCoverUrl) ? "" : rawActiveCoverUrl;

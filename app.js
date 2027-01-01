@@ -3633,18 +3633,21 @@ function renderHomeFeed(container) {
         return 0;
     };
 
-    const explicitHero = regularArticles.filter(a => a.placement === "HERO").sort(comparePriority);
-    const explicitCarousel = regularArticles.filter(a => a.placement === "CAROUSEL").sort(comparePriority);
-    const autoArticles = regularArticles.filter(a => !a.placement || a.placement === "AUTO");
+    const heroArticles = regularArticles.filter(a => a && !isBookCoverItem(a) && !isBookEntity(a) && !isChapter(a));
+    const explicitHero = heroArticles.filter(a => a.placement === "HERO").sort(comparePriority);
+    const explicitCarousel = heroArticles.filter(a => a.placement === "CAROUSEL").sort(comparePriority);
+    const autoArticles = heroArticles.filter(a => !a.placement || a.placement === "AUTO");
 
     const heroPool = deduplicateHomeArticles([
         ...explicitHero,
         ...explicitCarousel,
         ...autoArticles,
-        ...bookCovers.slice(0, 2),
-        ...regularArticles
+        ...heroArticles
     ]).filter(article =>
         article &&
+        !isBookCoverItem(article) &&
+        !isBookEntity(article) &&
+        !isChapter(article) &&
         stripMarkdown(article.title || "").trim() &&
         Boolean(getStoryUrl(article))
     );
@@ -3666,7 +3669,7 @@ function renderHomeFeed(container) {
 
     let html = "";
 
-    // 1. Single Full-Width Rounded Banner Carousel (1-by-1 horizontal swipe)
+    // 1. Single Full-Width Rounded Banner Carousel (Articles only, no Books)
     if (heroSlides.length > 0) {
         html += buildWuasHeroCarousel(heroSlides);
     }
@@ -3674,8 +3677,40 @@ function renderHomeFeed(container) {
     // 2. ONLY 4 Clean App-Shortcut Icons (Articles, Books, Videos, Darses)
     html += buildWuasFeatureBlocks();
 
-    // 3. Updates section below the 4 icons (auto-hidden if nothing to show)
-    html += `<section id="wuas-home-updates" class="wuas-updates-section hidden" aria-label="Updates"></section>`;
+    // 3. Light/White Updates section (ONLY 2–3 latest Articles)
+    html += `<section id="wuas-home-updates" class="wuas-updates-section wuas-updates-section--light hidden" aria-label="Updates"></section>`;
+
+    // 4. Continuous Dark/Black section below Updates (Videos + Dars folders + 1 physical Book)
+    const initialVideos = videosState.loaded && Array.isArray(videosState.items)
+        ? sortVideoItems(videosState.items.filter(v => v && v.status === "published")).slice(0, 2).map(v => {
+            const parsedYt = parseYouTubeUrl(v.url || "");
+            const ytId = v.videoId || (parsedYt.valid ? parsedYt.videoId : "") || extractDarsYouTubeId(v.url || "");
+            const youtubeUrl = sanitizeHttpsUrl(parsedYt.valid ? parsedYt.canonicalUrl : (v.url || "")) || (ytId ? `https://www.youtube.com/watch?v=${ytId}` : "");
+            return {
+                id: v.id || "",
+                title: stripMarkdown(v.title || "Untitled Video").trim(),
+                youtubeUrl,
+                ytId,
+                thumbUrl: resolveBestYouTubeVideoThumb(v.thumbnailUrl, ytId),
+                duration: v.duration || ""
+            };
+        }).filter(v => Boolean(v.youtubeUrl))
+        : [];
+    const initialDarsFolders = darsState.loaded && Array.isArray(darsState.folders)
+        ? sortDarsFolders(darsState.folders.filter(f => f && f.status === "published")).slice(0, 2)
+        : [];
+    const initialDarsClasses = darsState.loaded && Array.isArray(darsState.classes)
+        ? darsState.classes.filter(c => c && c.status === "published")
+        : [];
+    const initialFeaturedBook = pickFeaturedHomeBook(bookCovers);
+
+    html += `<section id="wuas-home-dark-band" class="wuas-home-dark-band" aria-label="Videos, Darses, and Featured Book">${buildHomeDarkBandHtml({
+        videos: initialVideos,
+        darsFolders: initialDarsFolders,
+        darsClasses: initialDarsClasses,
+        book: initialFeaturedBook,
+        isLoading: !videosState.loaded || !darsState.loaded
+    })}</section>`;
 
     container.innerHTML = html;
 
@@ -3687,6 +3722,11 @@ function renderHomeFeed(container) {
             if (target) switchToCategory(target);
         });
     });
+
+    const initialDarkBand = container.querySelector("#wuas-home-dark-band");
+    if (initialDarkBand) {
+        wireHomeDarkBandInteractions(initialDarkBand);
+    }
 
     void renderHomeUpdatesInto(container);
 }
@@ -3734,6 +3774,256 @@ function isDarsUpdateItem(item) {
     const rawLink = String(item.link || "").trim().toLowerCase();
     if (rawLink.startsWith("#darses")) return true;
     return false;
+}
+
+function isBookUpdateItem(item) {
+    if (!item || typeof item !== "object") return false;
+    const rawType = String(item.sourceType || item.type || "").trim().toLowerCase();
+    if (rawType === "book" || rawType === "books" || rawType === "free" || rawType === "premium") return true;
+    const rawKey = String(item.key || "").trim().toLowerCase();
+    if (rawKey.startsWith("book:")) return true;
+    const rawCat = String(item.categoryLabel || "").trim().toLowerCase();
+    if (rawCat === "book" || rawCat === "books" || rawCat === "premium book") return true;
+    const rawLink = String(item.link || "").trim().toLowerCase();
+    if (rawLink.includes("#books")) return true;
+    if (item.sourceId) {
+        const matched = allArticles.find(a => a && a.id === item.sourceId);
+        if (matched && (isBookEntity(matched) || isBookCoverItem(matched))) return true;
+    }
+    return false;
+}
+
+function pickFeaturedHomeBook(bookCovers = []) {
+    const valid = (Array.isArray(bookCovers) ? bookCovers : []).filter(b =>
+        b &&
+        !b._isFallback &&
+        !isDeletedArticleRecord(b) &&
+        !isExcludedDummyBookRecord(b) &&
+        !isExcludedPublicRecord(b) &&
+        isPubliclyPublished(b) &&
+        stripMarkdown(b.title || "").trim() &&
+        Boolean(getStoryUrl(b))
+    );
+    if (valid.length === 0) return null;
+    const sorted = [...valid].sort((a, b) => {
+        const pA = Number.isFinite(Number(a.priority)) ? Number(a.priority) : 10;
+        const pB = Number.isFinite(Number(b.priority)) ? Number(b.priority) : 10;
+        if (pA !== pB) return pA - pB;
+        const dA = parseUpdateTimestampMs(a.publishedAt || a.createdAt || a.updatedAt || a.date || 0) || parseTimestampMillis(a) || 0;
+        const dB = parseUpdateTimestampMs(b.publishedAt || b.createdAt || b.updatedAt || b.date || 0) || parseTimestampMillis(b) || 0;
+        return dB - dA;
+    });
+    return sorted[0] || null;
+}
+
+function buildHomeDarkBandHtml({ videos = [], darsFolders = [], darsClasses = [], book = null, isLoading = false } = {}) {
+    const chevronSvg = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18l6-6-6-6"/></svg>`;
+
+    // 1. Videos — single full-width vertical column with 2 YouTube cards
+    let videosHtml = "";
+    if (videos.length > 0) {
+        videosHtml = `
+        <div class="wuas-home-dark-section">
+            <div class="wuas-home-dark-head">
+                <h2 class="wuas-home-dark-heading">Videos</h2>
+                <button type="button" class="wuas-home-dark-more-btn" id="wuas-home-dark-view-videos">
+                    <span>View all</span>${chevronSvg}
+                </button>
+            </div>
+            <div class="wuas-home-dark-videos-stack">
+                ${videos.slice(0, 2).map(v => `
+                <article class="wuas-updates-video-card wuas-home-dark-video-card" data-update-video-card data-update-video-id="${escapeHtml(v.id)}" data-yt-id="${escapeHtml(v.ytId)}" data-video-url="${escapeHtml(v.youtubeUrl)}" data-video-title="${escapeHtml(v.title)}">
+                    <div class="wuas-updates-video-thumb wuas-home-dark-video-thumb" data-inline-media>
+                        <a href="${escapeHtml(v.youtubeUrl)}" target="_blank" rel="noopener noreferrer" class="wuas-video-thumb-trigger" data-inline-play aria-label="Play ${escapeHtml(v.title)}" aria-expanded="false">
+                            ${v.thumbUrl
+                                ? `<img src="${escapeHtml(v.thumbUrl)}" data-yt-id="${escapeHtml(v.ytId)}" alt="${escapeHtml(v.title)}" class="wuas-video-img" loading="lazy" decoding="async" referrerpolicy="no-referrer">`
+                                : `<div class="wuas-video-fallback" aria-hidden="true"></div>`}
+                            <div class="wuas-video-fallback hidden" data-video-fallback aria-hidden="true"></div>
+                            <span class="wuas-updates-video-scrim" aria-hidden="true"></span>
+                            <span class="wuas-updates-video-play wuas-home-dark-video-play" aria-hidden="true">${renderPlayCircleIconSvg()}</span>
+                            ${v.duration ? `<span class="wuas-updates-video-duration tabular-nums">${escapeHtml(v.duration)}</span>` : ""}
+                        </a>
+                    </div>
+                    <h3 class="wuas-updates-video-title wuas-home-dark-video-title">
+                        <a href="${escapeHtml(v.youtubeUrl)}" target="_blank" rel="noopener noreferrer" class="wuas-updates-video-title-link" data-inline-play>${escapeHtml(v.title)}</a>
+                    </h3>
+                </article>`).join("")}
+            </div>
+        </div>`;
+    } else if (isLoading) {
+        videosHtml = `
+        <div class="wuas-home-dark-section" aria-hidden="true">
+            <div class="wuas-home-dark-head">
+                <h2 class="wuas-home-dark-heading">Videos</h2>
+            </div>
+            <div class="wuas-home-dark-videos-stack">
+                <div class="wuas-home-dark-skel-video"></div>
+                <div class="wuas-home-dark-skel-video"></div>
+            </div>
+        </div>`;
+    }
+
+    // 2. Dars folders — 2 cards directly below the videos
+    let darsHtml = "";
+    if (darsFolders.length > 0) {
+        const publishedClasses = Array.isArray(darsClasses) ? darsClasses.filter(c => c && c.status === "published") : [];
+        darsHtml = `
+        <div class="wuas-home-dark-section">
+            <div class="wuas-home-dark-head">
+                <h2 class="wuas-home-dark-heading">Darses</h2>
+                <button type="button" class="wuas-home-dark-more-btn" id="wuas-home-dark-view-darses">
+                    <span>View all</span>${chevronSvg}
+                </button>
+            </div>
+            <div class="wuas-home-dark-dars-grid">
+                ${darsFolders.slice(0, 2).map(folder => {
+                    const accent = /^#[0-9a-f]{3,8}$/i.test(folder.accentColor || "") ? folder.accentColor : "#0B6E8A";
+                    const hasCover = Boolean(folder.coverUrl && typeof folder.coverUrl === "string" && folder.coverUrl.trim());
+                    const count = publishedClasses.filter(c => c.categoryId === folder.id).length;
+                    const countLabel = count > 0 ? `${count} ${count === 1 ? "Part" : "Parts"}` : "Series";
+                    return `
+                    <button type="button" class="wuas-home-dark-dars-card" data-home-open-dars="${escapeHtml(folder.slug || folder.id)}" aria-label="${escapeHtml(folder.title)}">
+                        <div class="wuas-home-dark-dars-media"${hasCover ? "" : ` style="background:linear-gradient(145deg, ${escapeHtml(accent)}, #111827)"`}>
+                            ${hasCover
+                                ? `<img src="${escapeHtml(folder.coverUrl)}" alt="${escapeHtml(folder.title)}" class="wuas-dars-folder-cover" loading="lazy" decoding="async" referrerpolicy="no-referrer">
+                                   <span class="wuas-dars-folder-fallback hidden" data-dars-folder-fallback style="background:linear-gradient(145deg, ${escapeHtml(accent)}, #111827)">${renderDarsFolderIconSvg()}</span>`
+                                : renderDarsFolderIconSvg()}
+                        </div>
+                        <div class="wuas-home-dark-dars-body">
+                            <h3 class="wuas-home-dark-dars-title">${escapeHtml(folder.title)}</h3>
+                            <span class="wuas-home-dark-dars-meta tabular-nums">${escapeHtml(countLabel)}</span>
+                        </div>
+                    </button>`;
+                }).join("")}
+            </div>
+        </div>`;
+    } else if (isLoading) {
+        darsHtml = `
+        <div class="wuas-home-dark-section" aria-hidden="true">
+            <div class="wuas-home-dark-head">
+                <h2 class="wuas-home-dark-heading">Darses</h2>
+            </div>
+            <div class="wuas-home-dark-dars-grid">
+                <div class="wuas-home-dark-skel-dars"></div>
+                <div class="wuas-home-dark-skel-dars"></div>
+            </div>
+        </div>`;
+    }
+
+    // 3. Single Featured Book — physical 3D book-cover card
+    let bookHtml = "";
+    if (book) {
+        const cleanTitle = stripMarkdown(book.title || "").trim();
+        const bookHref = getStoryUrl(book) || "";
+        const isPremium = isBookPremium(book);
+        const rawPrice = Number(book.price);
+        const price = !isNaN(rawPrice) && rawPrice > 0 ? rawPrice : (isPremium ? 49 : 0);
+        const isFree = !isPremium || price === 0;
+        const volumeText = String(book.volume || "").trim();
+        const issueText = String(book.issue || "").trim();
+        const volLabel = volumeText ? (volumeText.toLowerCase().includes("vol") ? volumeText : `Vol ${volumeText}`) : "";
+        const issLabel = issueText ? (issueText.toLowerCase().includes("issue") ? issueText : `Issue ${issueText}`) : "";
+        const metaLine = [volLabel, issLabel].filter(Boolean).join(" · ") || (book.author ? stripMarkdown(String(book.author)).trim() : "");
+        const bookCoverMarkup = buildCardImageMarkup(
+            book,
+            "wuas-physical-book-img",
+            cleanTitle,
+            400,
+            600,
+            false,
+            "/cover-placeholder.svg"
+        );
+        if (cleanTitle && bookHref) {
+            bookHtml = `
+            <div class="wuas-home-dark-section">
+                <div class="wuas-home-dark-head">
+                    <h2 class="wuas-home-dark-heading">Book</h2>
+                    <button type="button" class="wuas-home-dark-more-btn" id="wuas-home-dark-view-books">
+                        <span>View all</span>${chevronSvg}
+                    </button>
+                </div>
+                <a href="${escapeHtml(bookHref)}" class="wuas-dark-book-showcase" aria-label="${escapeHtml(cleanTitle)}">
+                    <div class="wuas-physical-book-stage">
+                        <div class="wuas-physical-book">
+                            <div class="wuas-physical-book-cover">
+                                ${bookCoverMarkup}
+                                <span class="wuas-physical-book-spine" aria-hidden="true"></span>
+                                <span class="wuas-physical-book-sheen" aria-hidden="true"></span>
+                            </div>
+                            <span class="wuas-physical-book-pages" aria-hidden="true"></span>
+                        </div>
+                    </div>
+                    <div class="wuas-dark-book-info">
+                        <span class="wuas-dark-book-badge${isFree ? " is-free" : " is-premium"}">${isFree ? "Free Book" : "Premium Book"}</span>
+                        <h3 class="wuas-dark-book-title">${escapeHtml(cleanTitle)}</h3>
+                        ${metaLine ? `<p class="wuas-dark-book-meta tabular-nums">${escapeHtml(metaLine)}</p>` : ""}
+                        <span class="wuas-dark-book-cta">${isFree ? "Read Book" : "View Book"}</span>
+                    </div>
+                </a>
+            </div>`;
+        }
+    }
+
+    if (!videosHtml && !darsHtml && !bookHtml) return "";
+    return `<div class="wuas-home-dark-inner">${videosHtml}${darsHtml}${bookHtml}</div>`;
+}
+
+function wireHomeDarkBandInteractions(darkBand) {
+    if (!darkBand) return;
+    attachVideoThumbnailFallbacks(darkBand);
+    attachDarsThumbnailFallbacks(darkBand);
+    if (typeof scanImages === "function") scanImages(darkBand);
+
+    darkBand.querySelector("#wuas-home-dark-view-videos")?.addEventListener("click", () => {
+        stopActiveInlineVideo();
+        switchToCategory("VIDEOS");
+    });
+    darkBand.querySelector("#wuas-home-dark-view-darses")?.addEventListener("click", () => {
+        stopActiveInlineVideo();
+        selectedDarsFolderId = "";
+        switchToCategory("DARSES");
+    });
+    darkBand.querySelector("#wuas-home-dark-view-books")?.addEventListener("click", () => {
+        stopActiveInlineVideo();
+        switchToCategory("BOOKS");
+    });
+
+    darkBand.querySelectorAll("[data-home-open-dars]").forEach(btn => {
+        btn.addEventListener("click", () => {
+            const folderKey = btn.dataset.homeOpenDars || "";
+            if (!folderKey) return;
+            stopActiveInlineVideo();
+            selectedDarsFolderId = folderKey;
+            darsState.classSearch = "";
+            darsState.visibleClassCount = DARS_CLASSES_PAGE_SIZE;
+            try { history.pushState(null, "", `#darses/${encodeURIComponent(selectedDarsFolderId)}`); } catch (_) {}
+            switchToCategory("DARSES", { skipHistory: true });
+        });
+    });
+
+    darkBand.querySelectorAll("[data-update-video-card]").forEach(cardEl => {
+        const mediaEl = cardEl.querySelector("[data-inline-media]");
+        const ytId = cardEl.dataset.ytId || "";
+        const youtubeUrl = cardEl.dataset.videoUrl || "";
+        const title = cardEl.dataset.videoTitle || "Video";
+        const itemId = cardEl.dataset.updateVideoId || "";
+        cardEl.addEventListener("click", (e) => {
+            const trigger = e.target.closest("[data-inline-play]");
+            if (!trigger || !cardEl.contains(trigger)) return;
+            if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || !ytId) return;
+            e.preventDefault();
+            mountInlineYouTubePlayer({
+                cardEl,
+                mediaEl,
+                triggerEl: trigger,
+                ytId,
+                youtubeUrl,
+                title,
+                itemId,
+                variant: "updates"
+            });
+        });
+    });
 }
 
 function resolveAutoFallbackUpdates(videos = [], _darsFolders = [], _darsClasses = []) {
@@ -3855,18 +4145,32 @@ function hydrateAdminUpdateItem(item, videos = [], _darsFolders = [], _darsClass
 
 async function renderHomeUpdatesInto(container) {
     const section = container?.querySelector("#wuas-home-updates");
-    if (!section) return;
+    const darkBand = container?.querySelector("#wuas-home-dark-band");
+    if (!section && !darkBand) return;
     const reqId = ++homeUpdatesRequestId;
 
     try {
-        const [setting, videos] = await Promise.all([
+        const [setting, videos, darsResult] = await Promise.all([
             fetchHomeUpdatesSetting(),
             (videosState.loaded && Array.isArray(videosState.items))
                 ? Promise.resolve(videosState.items)
-                : fetchVideos().catch(() => [])
+                : fetchVideos().then(items => {
+                    videosState.items = Array.isArray(items) ? items : [];
+                    videosState.loaded = true;
+                    return videosState.items;
+                }).catch(() => []),
+            (darsState.loaded && Array.isArray(darsState.folders))
+                ? Promise.resolve({ folders: darsState.folders, classes: darsState.classes })
+                : fetchDarsData().then(res => {
+                    darsState.folders = Array.isArray(res?.folders) ? res.folders : [];
+                    darsState.classes = Array.isArray(res?.classes) ? res.classes : [];
+                    darsState.loaded = true;
+                    return res;
+                }).catch(() => ({ folders: [], classes: [] }))
         ]);
 
-        if (reqId !== homeUpdatesRequestId || !section.isConnected) return;
+        if (reqId !== homeUpdatesRequestId) return;
+        if ((section && !section.isConnected) && (darkBand && !darkBand.isConnected)) return;
 
         const visibleAdminItems = (setting?.items || []).filter(it => it && it.visible !== false && !isDarsUpdateItem(it));
         const autoItems = resolveAutoFallbackUpdates(videos);
@@ -3874,164 +4178,122 @@ async function renderHomeUpdatesInto(container) {
             ? visibleAdminItems.map(it => hydrateAdminUpdateItem(it, videos)).filter(Boolean)
             : autoItems;
 
-        // 1. Exactly 2 direct-link YouTube video cards
-        const pickedVideos = [];
-        const seenVideoKeys = new Set();
-        const pushVideoCard = (entry) => {
-            if (!entry || pickedVideos.length >= 2) return;
-            const rawUrl = entry.videoMeta?.url || entry.link || "";
-            const parsedYt = parseYouTubeUrl(rawUrl);
-            const ytId = entry.videoMeta?.videoId || (parsedYt.valid ? parsedYt.videoId : "") || extractDarsYouTubeId(rawUrl);
-            const youtubeUrl = sanitizeHttpsUrl(parsedYt.valid ? parsedYt.canonicalUrl : rawUrl) || (ytId ? `https://www.youtube.com/watch?v=${ytId}` : "");
-            if (!youtubeUrl) return;
-            const dedupeKey = entry.sourceId || ytId || youtubeUrl;
-            if (seenVideoKeys.has(dedupeKey)) return;
-            seenVideoKeys.add(dedupeKey);
-            const thumbUrl = resolveBestYouTubeVideoThumb(entry.imageUrl || entry.videoMeta?.thumbnailUrl, ytId);
-            const title = stripMarkdown(entry.title || entry.videoMeta?.title || "Untitled Video").trim();
-            pickedVideos.push({
-                id: entry.sourceId || entry.videoMeta?.id || "",
-                title,
-                youtubeUrl,
-                ytId,
-                thumbUrl,
-                duration: entry.videoMeta?.duration || ""
-            });
-        };
+        // 1. LIGHT UPDATES SECTION — ONLY 2–3 latest Articles (exclude Books, Videos, and Darses completely)
+        if (section && section.isConnected) {
+            const pickedArticles = [];
+            const seenArticleKeys = new Set();
+            const pushArticleCard = (entry) => {
+                if (!entry || pickedArticles.length >= 3) return;
+                if (isDarsUpdateItem(entry) || isBookUpdateItem(entry) || entry.sourceType !== "article") return;
+                const title = stripMarkdown(entry.title || "").trim();
+                if (!title) return;
+                const dedupeKey = entry.key || (entry.sourceId ? `article:${entry.sourceId}` : entry.link || title);
+                if (seenArticleKeys.has(dedupeKey)) return;
+                seenArticleKeys.add(dedupeKey);
+                pickedArticles.push(entry);
+            };
 
-        resolvedItems.filter(it => it.sourceType === "video").forEach(pushVideoCard);
-        sortVideoItems((Array.isArray(videos) ? videos : []).filter(v => v && v.status === "published")).forEach(v => {
-            pushVideoCard({
-                sourceType: "video",
-                sourceId: v.id,
-                title: v.title,
-                imageUrl: v.thumbnailUrl,
-                link: v.url,
-                videoMeta: v
-            });
-        });
+            resolvedItems.filter(it => it && it.sourceType === "article" && !isDarsUpdateItem(it) && !isBookUpdateItem(it)).forEach(pushArticleCard);
+            autoItems.filter(it => it && it.sourceType === "article" && !isDarsUpdateItem(it) && !isBookUpdateItem(it)).forEach(pushArticleCard);
 
-        // 2. 5 to 6 compact horizontal article cards (excluding DARS and videos)
-        const pickedArticles = [];
-        const seenArticleKeys = new Set();
-        const pushArticleCard = (entry) => {
-            if (!entry || isDarsUpdateItem(entry) || entry.sourceType === "video" || pickedArticles.length >= 6) return;
-            const title = stripMarkdown(entry.title || "").trim();
-            if (!title) return;
-            const dedupeKey = entry.key || (entry.sourceId ? `${entry.sourceType || "item"}:${entry.sourceId}` : entry.link || title);
-            if (seenArticleKeys.has(dedupeKey)) return;
-            seenArticleKeys.add(dedupeKey);
-            pickedArticles.push(entry);
-        };
-
-        resolvedItems.filter(it => it.sourceType !== "video" && !isDarsUpdateItem(it)).forEach(pushArticleCard);
-        autoItems.filter(it => it.sourceType === "article" || it.sourceType === "book").forEach(pushArticleCard);
-
-        if (pickedVideos.length === 0 && pickedArticles.length === 0) {
-            section.innerHTML = "";
-            section.classList.add("hidden");
-            return;
+            if (pickedArticles.length === 0) {
+                section.innerHTML = "";
+                section.classList.add("hidden");
+            } else {
+                section.innerHTML = `
+                <div class="wuas-updates-light-inner">
+                    <div class="wuas-updates-head wuas-updates-head--light">
+                        <h2 class="wuas-updates-heading wuas-updates-heading--light">Updates</h2>
+                    </div>
+                    <div class="wuas-updates-list wuas-updates-list--light">
+                        ${pickedArticles.map(item => {
+                            const catLabel = item.categoryLabel || UPDATE_TYPE_LABELS[item.sourceType] || "Article";
+                            const dateText = formatUpdateDate(item.dateMs);
+                            const fallbackSvg = UPDATE_FALLBACK_ICON_SVGS.article;
+                            const thumbHtml = item.imageUrl
+                                ? `<div class="wuas-update-thumb wuas-update-thumb--light"><img src="${escapeHtml(item.imageUrl)}" alt="${escapeHtml(item.title)}" loading="lazy" decoding="async" onerror="this.parentElement.classList.add('wuas-update-thumb--fallback');this.remove();"></div>`
+                                : `<div class="wuas-update-thumb wuas-update-thumb--light wuas-update-thumb--fallback" aria-hidden="true">${fallbackSvg}</div>`;
+                            const innerHtml = `
+                                <div class="wuas-update-body">
+                                    <span class="wuas-update-type wuas-update-type--light">${escapeHtml(catLabel)}</span>
+                                    <h3 class="wuas-update-title wuas-update-title--light">${escapeHtml(item.title)}</h3>
+                                    ${dateText ? `<span class="wuas-update-date wuas-update-date--light tabular-nums">${escapeHtml(dateText)}</span>` : ""}
+                                </div>
+                                ${thumbHtml}
+                            `;
+                            const href = sanitizeUpdateLink(item.link || "");
+                            if (!href) {
+                                return `<div class="wuas-update-row wuas-update-row--light wuas-update-row--static">${innerHtml}</div>`;
+                            }
+                            const isExternal = /^https:\/\//i.test(href);
+                            return `<a class="wuas-update-row wuas-update-row--light" href="${escapeHtml(href)}"${isExternal ? ` target="_blank" rel="noopener noreferrer"` : ""}>${innerHtml}</a>`;
+                        }).join("")}
+                    </div>
+                </div>`;
+                section.classList.remove("hidden");
+            }
         }
 
-        const videosHtml = pickedVideos.length > 0 ? `
-            <div class="wuas-updates-band">
-                <div class="wuas-updates-head">
-                    <h2 class="wuas-updates-heading">Videos</h2>
-                    <button type="button" class="wuas-updates-more-btn" id="wuas-updates-view-videos">
-                        <span>View all</span>
-                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18l6-6-6-6"/></svg>
-                    </button>
-                </div>
-                <div class="wuas-updates-videos-grid">
-                    ${pickedVideos.map(v => `
-                    <article class="wuas-updates-video-card" data-update-video-card data-update-video-id="${escapeHtml(v.id)}" data-yt-id="${escapeHtml(v.ytId)}" data-video-url="${escapeHtml(v.youtubeUrl)}" data-video-title="${escapeHtml(v.title)}">
-                        <div class="wuas-updates-video-thumb" data-inline-media>
-                            <a href="${escapeHtml(v.youtubeUrl)}" target="_blank" rel="noopener noreferrer" class="wuas-video-thumb-trigger" data-inline-play aria-label="Play ${escapeHtml(v.title)}" aria-expanded="false">
-                                ${v.thumbUrl
-                                    ? `<img src="${escapeHtml(v.thumbUrl)}" data-yt-id="${escapeHtml(v.ytId)}" alt="${escapeHtml(v.title)}" class="wuas-video-img" loading="lazy" decoding="async" referrerpolicy="no-referrer">`
-                                    : `<div class="wuas-video-fallback" aria-hidden="true"></div>`}
-                                <div class="wuas-video-fallback hidden" data-video-fallback aria-hidden="true"></div>
-                                <span class="wuas-updates-video-scrim" aria-hidden="true"></span>
-                                <span class="wuas-updates-video-play" aria-hidden="true">${renderPlayCircleIconSvg()}</span>
-                                ${v.duration ? `<span class="wuas-updates-video-duration tabular-nums">${escapeHtml(v.duration)}</span>` : ""}
-                            </a>
-                        </div>
-                        <h3 class="wuas-updates-video-title">
-                            <a href="${escapeHtml(v.youtubeUrl)}" target="_blank" rel="noopener noreferrer" class="wuas-updates-video-title-link" data-inline-play>${escapeHtml(v.title)}</a>
-                        </h3>
-                    </article>`).join("")}
-                </div>
-            </div>` : "";
-
-        const articlesHtml = pickedArticles.length > 0 ? `
-            <div class="wuas-updates-band${pickedVideos.length > 0 ? " wuas-updates-band--articles" : ""}">
-                <div class="wuas-updates-head wuas-updates-head--articles">
-                    <h2 class="wuas-updates-heading">Updates</h2>
-                </div>
-                <div class="wuas-updates-list">
-                    ${pickedArticles.map(item => {
-                        const catLabel = item.isDemo
-                            ? "Preview"
-                            : (item.categoryLabel || UPDATE_TYPE_LABELS[item.sourceType] || "Article");
-                        const dateText = formatUpdateDate(item.dateMs);
-                        const fallbackSvg = UPDATE_FALLBACK_ICON_SVGS[item.sourceType] || UPDATE_FALLBACK_ICON_SVGS.article;
-                        const thumbHtml = item.imageUrl
-                            ? `<div class="wuas-update-thumb"><img src="${escapeHtml(item.imageUrl)}" alt="${escapeHtml(item.title)}" loading="lazy" decoding="async" onerror="this.parentElement.classList.add('wuas-update-thumb--fallback');this.remove();"></div>`
-                            : `<div class="wuas-update-thumb wuas-update-thumb--fallback" aria-hidden="true">${fallbackSvg}</div>`;
-                        const innerHtml = `
-                            <div class="wuas-update-body">
-                                <span class="wuas-update-type">${escapeHtml(catLabel)}</span>
-                                <h3 class="wuas-update-title">${escapeHtml(item.title)}</h3>
-                                ${dateText ? `<span class="wuas-update-date tabular-nums">${escapeHtml(dateText)}</span>` : ""}
-                            </div>
-                            ${thumbHtml}
-                        `;
-                        const href = sanitizeUpdateLink(item.link || "");
-                        if (!href) {
-                            return `<div class="wuas-update-row wuas-update-row--static">${innerHtml}</div>`;
-                        }
-                        const isExternal = /^https:\/\//i.test(href);
-                        return `<a class="wuas-update-row" href="${escapeHtml(href)}"${isExternal ? ` target="_blank" rel="noopener noreferrer"` : ""}>${innerHtml}</a>`;
-                    }).join("")}
-                </div>
-            </div>` : "";
-
-        stopActiveInlineVideo();
-        section.innerHTML = `<div class="wuas-updates-dark-inner">${videosHtml}${articlesHtml}</div>`;
-        section.classList.remove("hidden");
-
-        attachVideoThumbnailFallbacks(section);
-
-        section.querySelector("#wuas-updates-view-videos")?.addEventListener("click", () => {
-            stopActiveInlineVideo();
-            switchToCategory("VIDEOS");
-        });
-
-        section.querySelectorAll("[data-update-video-card]").forEach(cardEl => {
-            const mediaEl = cardEl.querySelector("[data-inline-media]");
-            const ytId = cardEl.dataset.ytId || "";
-            const youtubeUrl = cardEl.dataset.videoUrl || "";
-            const title = cardEl.dataset.videoTitle || "Video";
-            const itemId = cardEl.dataset.updateVideoId || "";
-            cardEl.addEventListener("click", (e) => {
-                const trigger = e.target.closest("[data-inline-play]");
-                if (!trigger || !cardEl.contains(trigger)) return;
-                if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || !ytId) return;
-                e.preventDefault();
-                mountInlineYouTubePlayer({
-                    cardEl,
-                    mediaEl,
-                    triggerEl: trigger,
-                    ytId,
-                    youtubeUrl,
+        // 2. CONTINUOUS DARK SECTION — 2 Full-Width Inline Videos + 2 Dars Folders + 1 Physical Book Cover
+        if (darkBand && darkBand.isConnected) {
+            const pickedVideos = [];
+            const seenVideoKeys = new Set();
+            const pushVideoCard = (entry) => {
+                if (!entry || pickedVideos.length >= 2) return;
+                const rawUrl = entry.videoMeta?.url || entry.link || "";
+                const parsedYt = parseYouTubeUrl(rawUrl);
+                const ytId = entry.videoMeta?.videoId || (parsedYt.valid ? parsedYt.videoId : "") || extractDarsYouTubeId(rawUrl);
+                const youtubeUrl = sanitizeHttpsUrl(parsedYt.valid ? parsedYt.canonicalUrl : rawUrl) || (ytId ? `https://www.youtube.com/watch?v=${ytId}` : "");
+                if (!youtubeUrl) return;
+                const dedupeKey = entry.sourceId || ytId || youtubeUrl;
+                if (seenVideoKeys.has(dedupeKey)) return;
+                seenVideoKeys.add(dedupeKey);
+                const thumbUrl = resolveBestYouTubeVideoThumb(entry.imageUrl || entry.videoMeta?.thumbnailUrl, ytId);
+                const title = stripMarkdown(entry.title || entry.videoMeta?.title || "Untitled Video").trim();
+                pickedVideos.push({
+                    id: entry.sourceId || entry.videoMeta?.id || "",
                     title,
-                    itemId,
-                    variant: "updates"
+                    youtubeUrl,
+                    ytId,
+                    thumbUrl,
+                    duration: entry.videoMeta?.duration || ""
+                });
+            };
+
+            resolvedItems.filter(it => it && it.sourceType === "video").forEach(pushVideoCard);
+            sortVideoItems((Array.isArray(videos) ? videos : []).filter(v => v && v.status === "published")).forEach(v => {
+                pushVideoCard({
+                    sourceType: "video",
+                    sourceId: v.id,
+                    title: v.title,
+                    imageUrl: v.thumbnailUrl,
+                    link: v.url,
+                    videoMeta: v
                 });
             });
-        });
+
+            const publishedFolders = sortDarsFolders(
+                (Array.isArray(darsResult?.folders) ? darsResult.folders : []).filter(f => f && f.status === "published")
+            ).slice(0, 2);
+            const publishedClasses = (Array.isArray(darsResult?.classes) ? darsResult.classes : []).filter(c => c && c.status === "published");
+            const featuredBook = pickFeaturedHomeBook(getBookCoverItems(allArticles));
+
+            stopActiveInlineVideo();
+            const bandHtml = buildHomeDarkBandHtml({
+                videos: pickedVideos,
+                darsFolders: publishedFolders,
+                darsClasses: publishedClasses,
+                book: featuredBook,
+                isLoading: false
+            });
+            darkBand.innerHTML = bandHtml;
+            darkBand.classList.toggle("hidden", !bandHtml);
+            if (bandHtml) {
+                wireHomeDarkBandInteractions(darkBand);
+            }
+        }
     } catch (_) {
-        section.classList.add("hidden");
+        if (section) section.classList.add("hidden");
     }
 }
 
