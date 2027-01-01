@@ -2781,8 +2781,25 @@ let activeInlineVideoState = null;
 
 function stopActiveInlineVideo() {
     if (!activeInlineVideoState) return;
-    const { cardEl, thumbEl, triggerEl, originalThumbHtml, playingClass, controlsEl } = activeInlineVideoState;
+    const { cardEl, thumbEl, triggerEl, originalThumbHtml, playingClass, controlsEl, panelEl, actionEl, originalActionHtml, type } = activeInlineVideoState;
     activeInlineVideoState = null;
+
+    if (type === "dars-inline") {
+        if (panelEl && panelEl.parentNode) {
+            panelEl.remove();
+        }
+        if (triggerEl) {
+            triggerEl.setAttribute("aria-expanded", "false");
+            triggerEl.classList.remove("is-active");
+        }
+        if (actionEl && originalActionHtml !== undefined) {
+            actionEl.innerHTML = originalActionHtml;
+        }
+        if (cardEl && playingClass) {
+            cardEl.classList.remove(playingClass);
+        }
+        return;
+    }
 
     if (controlsEl && controlsEl.parentNode) {
         controlsEl.remove();
@@ -2802,6 +2819,168 @@ function stopActiveInlineVideo() {
         triggerEl.classList.remove("hidden");
         triggerEl.setAttribute("aria-expanded", "false");
     }
+}
+
+function isAudioMediaUrl(rawUrl = "") {
+    const clean = String(rawUrl || "").trim();
+    if (!clean) return false;
+    return /\.(?:mp3|m4a|aac|ogg|oga|wav|opus|webm)(?:[?#].*)?$/i.test(clean);
+}
+
+function renderInlineCollapseIconSvg() {
+    return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 15l-6-6-6 6"/></svg>`;
+}
+
+function mountInlineDarsPlayer({ itemEl, triggerEl, url, audioUrl = "", title = "Dars Class", classId = "", folderId = "", partNum = "" }) {
+    if (!itemEl || !triggerEl) return false;
+    if (activeInlineVideoState && activeInlineVideoState.type === "dars-inline" && activeInlineVideoState.cardEl === itemEl) {
+        stopActiveInlineVideo();
+        return false;
+    }
+
+    stopActiveInlineVideo();
+
+    const safeDirectUrl = sanitizeHttpsUrl(url || "");
+    const safeAudioUrl = sanitizeHttpsUrl(audioUrl || "") || (isAudioMediaUrl(safeDirectUrl) ? safeDirectUrl : "");
+    const ytParsed = parseYouTubeUrl(safeDirectUrl);
+    const isYT = ytParsed.valid;
+    const isTG = !isYT && isTelegramUrl(safeDirectUrl);
+    const safeYtId = isYT ? encodeURIComponent(String(ytParsed.videoId || "").trim()) : "";
+    const safePlaylistId = isYT ? encodeURIComponent(String(ytParsed.playlistId || "").trim()) : "";
+
+    let embedSrc = "";
+    if (isYT && safeYtId) {
+        embedSrc = `https://www.youtube-nocookie.com/embed/${safeYtId}?autoplay=1&rel=0&modestbranding=1`;
+    } else if (isYT && safePlaylistId) {
+        embedSrc = `https://www.youtube-nocookie.com/embed/videoseries?list=${safePlaylistId}&autoplay=1&rel=0&modestbranding=1`;
+    }
+
+    const ytFallbackUrl = isYT
+        ? (sanitizeHttpsUrl(ytParsed.canonicalUrl || "") || safeDirectUrl || (safeYtId ? `https://www.youtube.com/watch?v=${safeYtId}` : ""))
+        : safeDirectUrl;
+
+    const panelEl = document.createElement("div");
+    panelEl.className = "wuas-dars-inline-panel";
+    panelEl.setAttribute("role", "region");
+    panelEl.setAttribute("aria-label", `${title} player`);
+
+    const headerEl = document.createElement("div");
+    headerEl.className = "wuas-dars-inline-header";
+
+    const labelEl = document.createElement("span");
+    labelEl.className = "wuas-dars-inline-label";
+    labelEl.textContent = partNum ? `Part ${partNum}` : (isYT ? "Video Player" : (safeAudioUrl ? "Audio Player" : "Class Link"));
+
+    const actionsEl = document.createElement("div");
+    actionsEl.className = "wuas-dars-inline-actions";
+
+    if (ytFallbackUrl) {
+        const extLink = document.createElement("a");
+        extLink.href = ytFallbackUrl;
+        extLink.target = "_blank";
+        extLink.rel = "noopener noreferrer";
+        extLink.className = "wuas-dars-inline-ext-link";
+        extLink.textContent = isYT ? "YouTube ↗" : (isTG ? "Telegram ↗" : "Open ↗");
+        extLink.setAttribute("aria-label", isYT ? `Open ${title} on YouTube` : `Open ${title} in a new tab`);
+        actionsEl.appendChild(extLink);
+    }
+
+    const closeBtn = document.createElement("button");
+    closeBtn.type = "button";
+    closeBtn.className = "wuas-dars-inline-close-btn";
+    closeBtn.setAttribute("aria-label", "Collapse player");
+    closeBtn.innerHTML = `<span aria-hidden="true">Close</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>`;
+    closeBtn.addEventListener("click", (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        stopActiveInlineVideo();
+    });
+    actionsEl.appendChild(closeBtn);
+
+    headerEl.appendChild(labelEl);
+    headerEl.appendChild(actionsEl);
+    panelEl.appendChild(headerEl);
+
+    if (embedSrc) {
+        const mediaWrap = document.createElement("div");
+        mediaWrap.className = "wuas-dars-inline-media";
+
+        const iframe = document.createElement("iframe");
+        iframe.className = "wuas-dars-inline-iframe";
+        iframe.src = embedSrc;
+        iframe.title = title || "YouTube Video Player";
+        iframe.setAttribute("frameborder", "0");
+        iframe.setAttribute("allow", "accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share; fullscreen");
+        iframe.setAttribute("allowfullscreen", "");
+        iframe.allowFullscreen = true;
+        iframe.setAttribute("referrerpolicy", "strict-origin-when-cross-origin");
+        mediaWrap.appendChild(iframe);
+        panelEl.appendChild(mediaWrap);
+
+        const hintEl = document.createElement("p");
+        hintEl.className = "wuas-dars-inline-hint";
+        hintEl.innerHTML = `Playback blocked? <a href="${escapeHtml(ytFallbackUrl)}" target="_blank" rel="noopener noreferrer" class="wuas-dars-inline-hint-link">Watch directly on YouTube ↗</a>`;
+        panelEl.appendChild(hintEl);
+    } else if (safeAudioUrl) {
+        const audioWrap = document.createElement("div");
+        audioWrap.className = "wuas-dars-inline-audio-wrap";
+
+        const audioEl = document.createElement("audio");
+        audioEl.className = "wuas-dars-inline-audio";
+        audioEl.controls = true;
+        audioEl.autoplay = true;
+        audioEl.preload = "none";
+        audioEl.src = safeAudioUrl;
+        audioEl.setAttribute("aria-label", title || "Dars Audio Player");
+        audioWrap.appendChild(audioEl);
+        panelEl.appendChild(audioWrap);
+    } else {
+        const fallbackWrap = document.createElement("div");
+        fallbackWrap.className = "wuas-dars-inline-fallback";
+        const msg = document.createElement("p");
+        msg.className = "wuas-dars-inline-fallback-text";
+        msg.textContent = isTG
+            ? "This class is hosted on Telegram and cannot be embedded inline."
+            : "This class cannot be embedded inline. Open it directly using the button below.";
+        fallbackWrap.appendChild(msg);
+        if (ytFallbackUrl) {
+            const openBtn = document.createElement("a");
+            openBtn.href = ytFallbackUrl;
+            openBtn.target = "_blank";
+            openBtn.rel = "noopener noreferrer";
+            openBtn.className = "wuas-dars-inline-fallback-btn";
+            openBtn.textContent = isTG ? "Open on Telegram ↗" : "Open Class Link ↗";
+            fallbackWrap.appendChild(openBtn);
+        }
+        panelEl.appendChild(fallbackWrap);
+    }
+
+    itemEl.appendChild(panelEl);
+
+    const actionEl = triggerEl.querySelector(".wuas-dars-row-action");
+    const originalActionHtml = actionEl ? actionEl.innerHTML : undefined;
+    if (actionEl) {
+        actionEl.innerHTML = renderInlineCollapseIconSvg();
+    }
+
+    triggerEl.setAttribute("aria-expanded", "true");
+    triggerEl.classList.add("is-active");
+    itemEl.classList.add("wuas-dars-num-item--playing");
+
+    activeInlineVideoState = {
+        type: "dars-inline",
+        cardEl: itemEl,
+        triggerEl,
+        panelEl,
+        actionEl,
+        originalActionHtml,
+        playingClass: "wuas-dars-num-item--playing"
+    };
+
+    if (classId) {
+        void trackMediaOpen({ itemType: "dars_class", itemId: classId, bookId: folderId });
+    }
+    return true;
 }
 
 function mountInlineYouTubePlayer({ cardEl, mediaEl, triggerEl, ytId, youtubeUrl, title, itemId, variant = "videos" }) {
@@ -2917,6 +3096,7 @@ function renderDarsesLibrary(container) {
             html += buildDarsSkeletonCards();
             container.innerHTML = html;
             container.querySelector("#wuas-dars-back-folders")?.addEventListener("click", () => {
+                stopActiveInlineVideo();
                 selectedDarsFolderId = "";
                 darsState.classSearch = "";
                 darsState.visibleClassCount = DARS_CLASSES_PAGE_SIZE;
@@ -2984,6 +3164,7 @@ function renderDarsesLibrary(container) {
         const classSearchInput = container.querySelector("#wuas-dars-class-search");
 
         function paintClassRows() {
+            stopActiveInlineVideo();
             const q = (darsState.classSearch || "").trim().toLowerCase();
             const filtered = allFolderClasses.filter(cls => {
                 if (!q) return true;
@@ -2999,63 +3180,49 @@ function renderDarsesLibrary(container) {
 
             rowsEl.innerHTML = visible.map((cls, idx) => {
                 const openUrl = getDarsExternalPlayUrl(cls) || sanitizeHttpsUrl(cls.url || "");
+                const audioUrl = sanitizeHttpsUrl(cls.audioUrl || "") || (isAudioMediaUrl(openUrl) ? openUrl : "");
                 const ytParsed = parseYouTubeUrl(openUrl);
                 const isYT = ytParsed.valid;
-                const isTG = !isYT && (cls.linkType === "telegram" || isTelegramUrl(openUrl));
+                const isAudio = !isYT && Boolean(audioUrl);
+                const isTG = !isYT && !isAudio && (cls.linkType === "telegram" || isTelegramUrl(openUrl));
                 const sourceLabel = isYT
                     ? (ytParsed.kind === "playlist" ? "YouTube Playlist" : "YouTube")
-                    : (isTG ? "Telegram" : "Open Link");
-                const sourceMod = isYT ? "yt" : (isTG ? "tg" : "link");
+                    : (isAudio ? "Audio" : (isTG ? "Telegram" : "Open Link"));
+                const sourceMod = isYT ? "yt" : (isAudio ? "audio" : (isTG ? "tg" : "link"));
                 const classNum = cls.sortOrderSet && Number(cls.order) > 0 ? Number(cls.order) : (idx + 1);
 
-                if (isYT) {
-                    return `
-                    <li class="wuas-dars-num-item">
-                        <button type="button" class="wuas-dars-row" data-dars-play-id="${escapeHtml(cls.id)}" data-dars-play-url="${escapeHtml(openUrl)}" data-dars-play-title="${escapeHtml(cls.title)}" aria-label="${classNum}. ${escapeHtml(cls.title)} — YouTube">
-                            <span class="wuas-dars-row-num tabular-nums" aria-hidden="true">${classNum}</span>
-                            <div class="wuas-dars-row-content">
-                                <h3 class="wuas-dars-row-title">${escapeHtml(cls.title)}</h3>
-                                ${cls.description ? `<p class="wuas-dars-row-desc">${escapeHtml(cls.description)}</p>` : ""}
-                                <span class="wuas-dars-row-type wuas-dars-row-type--${sourceMod}">${escapeHtml(sourceLabel)}</span>
-                            </div>
-                            <span class="wuas-dars-row-action wuas-dars-row-action--${sourceMod}" aria-hidden="true">${renderPlayCircleIconSvg()}</span>
-                        </button>
-                    </li>`;
-                }
-
                 return `
-                <li class="wuas-dars-num-item">
-                    <a href="${escapeHtml(openUrl)}" target="_blank" rel="noopener noreferrer" class="wuas-dars-row" data-dars-ext-id="${escapeHtml(cls.id)}" aria-label="${classNum}. ${escapeHtml(cls.title)} — ${escapeHtml(sourceLabel)}">
+                <li class="wuas-dars-num-item" data-dars-item-id="${escapeHtml(cls.id)}">
+                    <button type="button" class="wuas-dars-row" data-dars-play-id="${escapeHtml(cls.id)}" data-dars-play-url="${escapeHtml(openUrl)}" data-dars-play-audio="${escapeHtml(audioUrl)}" data-dars-play-title="${escapeHtml(cls.title)}" data-dars-play-num="${escapeHtml(String(classNum))}" aria-expanded="false" aria-label="${classNum}. ${escapeHtml(cls.title)} — ${escapeHtml(sourceLabel)}">
                         <span class="wuas-dars-row-num tabular-nums" aria-hidden="true">${classNum}</span>
                         <div class="wuas-dars-row-content">
                             <h3 class="wuas-dars-row-title">${escapeHtml(cls.title)}</h3>
                             ${cls.description ? `<p class="wuas-dars-row-desc">${escapeHtml(cls.description)}</p>` : ""}
                             <span class="wuas-dars-row-type wuas-dars-row-type--${sourceMod}">${escapeHtml(sourceLabel)}</span>
                         </div>
-                        <span class="wuas-dars-row-action wuas-dars-row-action--${sourceMod}" aria-hidden="true">${isTG ? renderDarsTelegramSvg() : renderExternalArrowSvg()}</span>
-                    </a>
+                        <span class="wuas-dars-row-action wuas-dars-row-action--${sourceMod}" aria-hidden="true">${(isYT || isAudio) ? renderPlayCircleIconSvg() : (isTG ? renderDarsTelegramSvg() : renderExternalArrowSvg())}</span>
+                    </button>
                 </li>`;
             }).join("");
 
-            rowsEl.querySelectorAll("[data-dars-play-url]").forEach(btn => {
+            rowsEl.querySelectorAll("[data-dars-play-id]").forEach(btn => {
                 btn.addEventListener("click", () => {
+                    const itemEl = btn.closest(".wuas-dars-num-item");
                     const classId = btn.dataset.darsPlayId || "";
                     const url = btn.dataset.darsPlayUrl || "";
+                    const audioUrl = btn.dataset.darsPlayAudio || "";
                     const title = btn.dataset.darsPlayTitle || "Dars Class";
-                    openYouTubePlayerSheet({
+                    const partNum = btn.dataset.darsPlayNum || "";
+                    mountInlineDarsPlayer({
+                        itemEl,
+                        triggerEl: btn,
                         url,
+                        audioUrl,
                         title,
-                        subtitle: activeFolder.title,
-                        triggerEl: btn
+                        classId,
+                        folderId: activeFolder.id,
+                        partNum
                     });
-                    void trackMediaOpen({ itemType: "dars_class", itemId: classId, bookId: activeFolder.id });
-                });
-            });
-
-            rowsEl.querySelectorAll("[data-dars-ext-id]").forEach(link => {
-                link.addEventListener("click", () => {
-                    const classId = link.dataset.darsExtId || "";
-                    void trackMediaOpen({ itemType: "dars_class", itemId: classId, bookId: activeFolder.id });
                 });
             });
 
@@ -3082,6 +3249,7 @@ function renderDarsesLibrary(container) {
         }
 
         container.querySelector("#wuas-dars-back-folders")?.addEventListener("click", () => {
+            stopActiveInlineVideo();
             selectedDarsFolderId = "";
             darsState.classSearch = "";
             darsState.visibleClassCount = DARS_CLASSES_PAGE_SIZE;
