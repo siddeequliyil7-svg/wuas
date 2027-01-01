@@ -896,6 +896,7 @@ function initAdminDashboard() {
         if (root) initDarsAdmin(root);
     });
     safeInit("initAdminCustomCategoryControls", initAdminCustomCategoryControls);
+    safeInit("initJsonBackupControls", initJsonBackupControls);
     window.addEventListener("nuqtha:categories-updated", () => void populateCategoryControls());
     void populateCategoryControls();
 }
@@ -7484,6 +7485,417 @@ window.migrateImagesToFirebaseStorage = async function() {
         showGlobalStatus(`Migration failed: ${err.message}`, "error");
     }
 };
+
+/* ═══════════════════════════════════════════════════════════
+   10. ONE-CLICK JSON EXPORT / IMPORT (MERGE / UPSERT BY DOC ID)
+   ═══════════════════════════════════════════════════════════ */
+const JSON_BACKUP_FORMAT = "wuas-firestore-backup";
+const JSON_BACKUP_VERSION = 1;
+const JSON_BACKUP_COLLECTIONS = [
+    "articles",
+    "books",
+    "authors",
+    "categories",
+    "dars_categories",
+    "dars_classes",
+    "video_items"
+];
+const UNSAFE_JSON_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+
+function isValidBackupDocId(id) {
+    return typeof id === "string" && id.trim().length > 0 && id === id.trim() && !id.includes("/") && id !== "." && id !== "..";
+}
+
+function serializeFirestoreValue(value) {
+    if (value === null || value === undefined) return value;
+    const type = typeof value;
+    if (type === "string" || type === "boolean" || type === "number") return value;
+    if (value instanceof Date) {
+        const ms = value.getTime();
+        if (!Number.isFinite(ms)) return null;
+        return {
+            __wuas_type__: "timestamp",
+            seconds: Math.floor(ms / 1000),
+            nanoseconds: (ms % 1000) * 1e6
+        };
+    }
+    if (Array.isArray(value)) {
+        return value.map(item => (item === undefined ? null : serializeFirestoreValue(item)));
+    }
+    if (type === "object") {
+        if (typeof value.seconds === "number" && typeof value.nanoseconds === "number" && typeof value.toDate === "function") {
+            return {
+                __wuas_type__: "timestamp",
+                seconds: value.seconds,
+                nanoseconds: value.nanoseconds
+            };
+        }
+        if (typeof value.latitude === "number" && typeof value.longitude === "number" && typeof value.isEqual === "function") {
+            return {
+                __wuas_type__: "geopoint",
+                latitude: value.latitude,
+                longitude: value.longitude
+            };
+        }
+        if (typeof value.toBase64 === "function") {
+            return {
+                __wuas_type__: "bytes",
+                base64: value.toBase64()
+            };
+        }
+        if (typeof value.path === "string" && value.firestore && typeof value.id === "string") {
+            return {
+                __wuas_type__: "reference",
+                path: value.path
+            };
+        }
+        const out = {};
+        for (const [key, entry] of Object.entries(value)) {
+            if (UNSAFE_JSON_KEYS.has(key) || entry === undefined) continue;
+            out[key] = serializeFirestoreValue(entry);
+        }
+        return out;
+    }
+    return undefined;
+}
+
+async function loadFirestoreBackupTypes() {
+    try {
+        const mod = await import(/* @vite-ignore */ "https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js");
+        return {
+            Timestamp: mod.Timestamp || null,
+            GeoPoint: mod.GeoPoint || null,
+            Bytes: mod.Bytes || null
+        };
+    } catch (_) {
+        return { Timestamp: null, GeoPoint: null, Bytes: null };
+    }
+}
+
+function isValidReferencePath(pathStr) {
+    if (typeof pathStr !== "string") return false;
+    const trimmed = pathStr.trim();
+    if (!trimmed || trimmed.startsWith("/") || trimmed.endsWith("/")) return false;
+    const parts = trimmed.split("/");
+    return parts.length >= 2 && parts.length % 2 === 0 && parts.every(p => p.length > 0 && p !== "." && p !== "..");
+}
+
+function deserializeFirestoreValue(value, types = {}) {
+    if (value === null || value === undefined) return value;
+    const type = typeof value;
+    if (type === "string" || type === "boolean" || type === "number") return value;
+    if (Array.isArray(value)) {
+        return value.map(item => deserializeFirestoreValue(item, types));
+    }
+    if (type === "object") {
+        const marker = value.__wuas_type__;
+        if (marker === "timestamp" && Number.isFinite(value.seconds) && Number.isFinite(value.nanoseconds)) {
+            if (types.Timestamp) {
+                return new types.Timestamp(Math.trunc(value.seconds), Math.trunc(value.nanoseconds));
+            }
+            return new Date(Math.trunc(value.seconds) * 1000 + Math.floor(Math.trunc(value.nanoseconds) / 1e6));
+        }
+        if (marker === "geopoint" && Number.isFinite(value.latitude) && Number.isFinite(value.longitude)) {
+            if (types.GeoPoint) {
+                return new types.GeoPoint(value.latitude, value.longitude);
+            }
+            return { latitude: value.latitude, longitude: value.longitude };
+        }
+        if (marker === "bytes" && typeof value.base64 === "string" && types.Bytes?.fromBase64) {
+            return types.Bytes.fromBase64(value.base64);
+        }
+        if (marker === "reference" && isValidReferencePath(value.path)) {
+            return doc(db, value.path.trim());
+        }
+        const out = {};
+        for (const [key, entry] of Object.entries(value)) {
+            if (UNSAFE_JSON_KEYS.has(key) || entry === undefined) continue;
+            out[key] = deserializeFirestoreValue(entry, types);
+        }
+        return out;
+    }
+    return value;
+}
+
+function updateBackupProgressBanner(label, done, total, detailText, visible = true) {
+    const progressBanner = document.getElementById("admin-migration-progress");
+    const progressLabel = document.getElementById("admin-migration-progress-label");
+    const progressCount = document.getElementById("admin-migration-progress-count");
+    const progressBar = document.getElementById("admin-migration-progress-bar");
+    const progressDetail = document.getElementById("admin-migration-progress-detail");
+    if (!progressBanner) return;
+    progressBanner.classList.toggle("hidden", !visible);
+    if (progressLabel && label) progressLabel.textContent = label;
+    if (progressCount) progressCount.textContent = `${done} / ${total}`;
+    if (progressBar) {
+        const pct = total > 0 ? Math.round((done / total) * 100) : 0;
+        progressBar.style.width = `${pct}%`;
+    }
+    if (progressDetail && detailText !== undefined) progressDetail.textContent = detailText;
+}
+
+function buildJsonExportPayload(collectionsMap, homeUpdatesData, projectId) {
+    return {
+        format: JSON_BACKUP_FORMAT,
+        version: JSON_BACKUP_VERSION,
+        projectId: String(projectId || ""),
+        exportedAt: new Date().toISOString(),
+        collections: collectionsMap,
+        settings: {
+            home_updates: homeUpdatesData
+        }
+    };
+}
+
+function parseJsonImportPayload(raw) {
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+        throw new Error("Invalid JSON backup file: expected a JSON object at the root.");
+    }
+    const sourceCollections = raw.collections && typeof raw.collections === "object" && !Array.isArray(raw.collections)
+        ? raw.collections
+        : {};
+    const collections = {};
+    let totalDocs = 0;
+
+    for (const colName of JSON_BACKUP_COLLECTIONS) {
+        const bucket = sourceCollections[colName];
+        if (!bucket || typeof bucket !== "object" || Array.isArray(bucket)) {
+            collections[colName] = {};
+            continue;
+        }
+        const docsObj = {};
+        for (const [docId, docData] of Object.entries(bucket)) {
+            if (!isValidBackupDocId(docId)) continue;
+            if (!docData || typeof docData !== "object" || Array.isArray(docData)) continue;
+            docsObj[docId] = docData;
+            totalDocs += 1;
+        }
+        collections[colName] = docsObj;
+    }
+
+    const rawHomeUpdates = raw.settings && typeof raw.settings === "object" && !Array.isArray(raw.settings)
+        ? raw.settings.home_updates
+        : undefined;
+    const homeUpdates = rawHomeUpdates && typeof rawHomeUpdates === "object" && !Array.isArray(rawHomeUpdates)
+        ? rawHomeUpdates
+        : null;
+    if (homeUpdates) totalDocs += 1;
+
+    if (totalDocs === 0) {
+        throw new Error("No valid documents found for articles, books, authors, categories, dars_categories, dars_classes, video_items, or settings/home_updates.");
+    }
+
+    return {
+        sourceProjectId: typeof raw.projectId === "string" ? raw.projectId : "",
+        exportedAt: typeof raw.exportedAt === "string" ? raw.exportedAt : "",
+        collections,
+        homeUpdates,
+        totalDocs
+    };
+}
+
+async function runJsonExport() {
+    await assertApprovedAdmin();
+    const totalSteps = JSON_BACKUP_COLLECTIONS.length + 1;
+    let done = 0;
+    const collectionsMap = {};
+    let totalDocs = 0;
+
+    updateBackupProgressBanner("Exporting Firestore data to JSON...", 0, totalSteps, "Starting export...");
+
+    for (const colName of JSON_BACKUP_COLLECTIONS) {
+        updateBackupProgressBanner("Exporting Firestore data to JSON...", done, totalSteps, `Reading ${colName}...`);
+        const snap = await getDocs(collection(db, colName));
+        const bucket = {};
+        snap.forEach(docSnap => {
+            bucket[docSnap.id] = serializeFirestoreValue(docSnap.data() || {});
+            totalDocs += 1;
+        });
+        collectionsMap[colName] = bucket;
+        done += 1;
+        updateBackupProgressBanner("Exporting Firestore data to JSON...", done, totalSteps, `Exported ${colName} (${snap.size} docs)`);
+    }
+
+    updateBackupProgressBanner("Exporting Firestore data to JSON...", done, totalSteps, "Reading settings/home_updates...");
+    const homeSnap = await getDoc(doc(db, "settings", "home_updates"));
+    const homeUpdatesData = homeSnap.exists() ? serializeFirestoreValue(homeSnap.data() || {}) : null;
+    if (homeUpdatesData) totalDocs += 1;
+    done += 1;
+
+    const projectId = firebaseConfig?.projectId || "wuas";
+    const payload = buildJsonExportPayload(collectionsMap, homeUpdatesData, projectId);
+    const jsonString = JSON.stringify(payload, null, 2);
+    const blob = new Blob([jsonString], { type: "application/json;charset=utf-8" });
+    const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-");
+    const filename = `wuas-backup-${projectId}-${stamp}.json`;
+
+    const link = document.createElement("a");
+    const url = URL.createObjectURL(blob);
+    link.href = url;
+    link.download = filename;
+    link.style.display = "none";
+    document.body.appendChild(link);
+    link.click();
+    setTimeout(() => {
+        URL.revokeObjectURL(url);
+        link.remove();
+    }, 1000);
+
+    updateBackupProgressBanner("JSON export complete", totalSteps, totalSteps, `Downloaded ${filename} (${totalDocs} documents).`);
+    setTimeout(() => updateBackupProgressBanner("", 0, 0, "", false), 4500);
+    return { projectId, totalDocs, filename, counts: Object.fromEntries(JSON_BACKUP_COLLECTIONS.map(c => [c, Object.keys(collectionsMap[c]).length])), homeUpdates: Boolean(homeUpdatesData) };
+}
+
+async function runJsonImportFromFile(file) {
+    await assertApprovedAdmin();
+    if (!file) throw new Error("Choose a JSON backup file to import.");
+    const text = await file.text();
+    let raw;
+    try {
+        raw = JSON.parse(text);
+    } catch (_) {
+        throw new Error("Could not parse JSON file. Please select a valid backup .json file.");
+    }
+
+    const parsed = parseJsonImportPayload(raw);
+    const targetProjectId = firebaseConfig?.projectId || "unknown";
+    const summaryLines = JSON_BACKUP_COLLECTIONS.map(col => `- ${col}: ${Object.keys(parsed.collections[col]).length}`);
+    summaryLines.push(`- settings/home_updates: ${parsed.homeUpdates ? 1 : 0}`);
+
+    const sourceNote = parsed.sourceProjectId ? `Source project: ${parsed.sourceProjectId}\n` : "";
+    const ok = confirm(
+        `Import JSON backup into "${targetProjectId}"?\n\n` +
+        sourceNote +
+        `Mode: Merge / Upsert by document ID (existing docs are NOT deleted).\n\n` +
+        `Documents to import (${parsed.totalDocs} total):\n${summaryLines.join("\n")}\n\n` +
+        `Click OK to proceed.`
+    );
+    if (!ok) return { cancelled: true };
+
+    const types = await loadFirestoreBackupTypes();
+    const report = { targetProjectId, total: parsed.totalDocs, imported: 0, errors: 0 };
+    let processed = 0;
+
+    updateBackupProgressBanner(`Importing JSON into ${targetProjectId}...`, 0, parsed.totalDocs, "Preparing documents...");
+
+    for (const colName of JSON_BACKUP_COLLECTIONS) {
+        const entries = Object.entries(parsed.collections[colName]);
+        for (const [docId, docData] of entries) {
+            processed += 1;
+            try {
+                const revived = deserializeFirestoreValue(docData, types);
+                await firestoreSetDoc(doc(db, colName, docId), revived, { merge: true });
+                report.imported += 1;
+                if (processed === 1 || processed % 5 === 0 || processed === parsed.totalDocs) {
+                    updateBackupProgressBanner(`Importing JSON into ${targetProjectId}...`, processed, parsed.totalDocs, `[${colName}/${docId}] merged`);
+                }
+            } catch (err) {
+                report.errors += 1;
+                console.error(`[WUAS JSON IMPORT] Failed ${colName}/${docId}:`, err);
+                updateBackupProgressBanner(`Importing JSON into ${targetProjectId}...`, processed, parsed.totalDocs, `Error on ${colName}/${docId}: ${err?.message || err}`);
+            }
+        }
+    }
+
+    if (parsed.homeUpdates) {
+        processed += 1;
+        try {
+            const revivedHome = deserializeFirestoreValue(parsed.homeUpdates, types);
+            await firestoreSetDoc(doc(db, "settings", "home_updates"), revivedHome, { merge: true });
+            report.imported += 1;
+        } catch (err) {
+            report.errors += 1;
+            console.error("[WUAS JSON IMPORT] Failed settings/home_updates:", err);
+        }
+    }
+
+    if (report.imported > 0) {
+        purgePublicCaches();
+        await bumpContentMetaVersion({ docId: "json-import", action: "import" });
+        window.dispatchEvent(new CustomEvent("nuqtha:categories-updated"));
+        void populateCategoryControls();
+    }
+
+    updateBackupProgressBanner(
+        `JSON import complete (${targetProjectId})`,
+        parsed.totalDocs,
+        parsed.totalDocs,
+        `Merged: ${report.imported}, Errors: ${report.errors}`
+    );
+    setTimeout(() => updateBackupProgressBanner("", 0, 0, "", false), 6000);
+    return report;
+}
+
+window.exportFirestoreBackupJson = async function() {
+    const exportBtn = document.getElementById("export-json-btn");
+    showGlobalStatus("Exporting Firestore collections to JSON...", "info");
+    try {
+        const result = await runAction(exportBtn, () => runJsonExport(), {
+            loadingText: "Exporting...",
+            successMsg: "JSON export downloaded.",
+            rethrow: true
+        });
+        const report = result?.ok ? result.value : result;
+        if (report?.filename) {
+            showGlobalStatus(
+                `Exported ${report.totalDocs} documents from ${escapeAdminHtml(report.projectId)} to ${escapeAdminHtml(report.filename)}.`,
+                "success"
+            );
+        }
+    } catch (err) {
+        showGlobalStatus(`JSON export failed: ${escapeAdminHtml(err?.message || String(err))}`, "error");
+    }
+};
+
+window.importFirestoreBackupJson = async function(file) {
+    const importBtn = document.getElementById("import-json-btn");
+    try {
+        const result = await runAction(importBtn, () => runJsonImportFromFile(file), {
+            loadingText: "Importing...",
+            successMsg: report => (report?.cancelled ? "" : `Imported ${report?.imported || 0} docs.`),
+            rethrow: true
+        });
+        const report = result?.ok ? result.value : result;
+        if (report?.cancelled) {
+            showGlobalStatus("JSON import cancelled.", "info");
+            return;
+        }
+        if (report && typeof report.imported === "number") {
+            showGlobalStatus(
+                `JSON import into ${escapeAdminHtml(report.targetProjectId)} finished: Merged ${report.imported} / ${report.total}, Errors: ${report.errors}.`,
+                report.errors > 0 ? "info" : "success"
+            );
+        }
+    } catch (err) {
+        showGlobalStatus(`JSON import failed: ${escapeAdminHtml(err?.message || String(err))}`, "error");
+    }
+};
+
+function initJsonBackupControls() {
+    const exportBtn = document.getElementById("export-json-btn");
+    const importBtn = document.getElementById("import-json-btn");
+    const fileInput = document.getElementById("import-json-file-input");
+
+    if (exportBtn && !exportBtn.dataset.boundJsonExport) {
+        exportBtn.dataset.boundJsonExport = "true";
+        exportBtn.addEventListener("click", () => {
+            void window.exportFirestoreBackupJson();
+        });
+    }
+    if (importBtn && fileInput && !importBtn.dataset.boundJsonImport) {
+        importBtn.dataset.boundJsonImport = "true";
+        importBtn.addEventListener("click", () => {
+            fileInput.value = "";
+            fileInput.click();
+        });
+        fileInput.addEventListener("change", () => {
+            const file = fileInput.files?.[0];
+            if (file) {
+                void window.importFirestoreBackupJson(file);
+            }
+        });
+    }
+}
 
 if (typeof window !== "undefined") {
     window.initUserAnalyticsDashboard = initUserAnalyticsDashboard;

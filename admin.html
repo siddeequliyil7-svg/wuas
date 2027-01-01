@@ -236,6 +236,13 @@
                 <button type="button" id="migrate-images-btn" onclick="window.migrateImagesToFirebaseStorage()" class="px-4 py-2 bg-white/20 hover:bg-white/30 text-white text-xs font-bold rounded-full transition font-english flex items-center gap-1.5 shadow-sm cursor-pointer" title="Migrate inline images to cloud storage">
                     <span>☁️ Migrate Images</span>
                 </button>
+                <button type="button" id="export-json-btn" class="px-4 py-2 bg-white/20 hover:bg-white/30 text-white text-xs font-bold rounded-full transition font-english flex items-center gap-1.5 shadow-sm cursor-pointer" title="Export articles, books, authors, categories, darses, videos, and home updates as JSON">
+                    <span>⬇️ Export JSON</span>
+                </button>
+                <button type="button" id="import-json-btn" class="px-4 py-2 bg-white/20 hover:bg-white/30 text-white text-xs font-bold rounded-full transition font-english flex items-center gap-1.5 shadow-sm cursor-pointer" title="Import JSON backup (merge/upsert by document ID)">
+                    <span>⬆️ Import JSON</span>
+                </button>
+                <input type="file" id="import-json-file-input" accept="application/json,.json" class="hidden" aria-hidden="true">
                 <div class="flex items-center gap-2 px-4 py-2 bg-emerald-500/25 border border-emerald-400/40 rounded-full text-white text-xs font-semibold font-english">
                     <span class="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse"></span>
                     <span>Live &amp; Synced</span>
@@ -2223,6 +2230,6 @@
     </div>
 
     <!-- Admin Modular Logic -->
-    <script type="module" src="admin.js?v=2.5"></script>
+    <script type="module" src="admin.js?v=2.6"></script>
 </body>
 </html>
