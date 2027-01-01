@@ -2711,21 +2711,51 @@ function attachDarsThumbnailFallbacks(scope) {
     });
 }
 
+function resolveBestYouTubeVideoThumb(rawThumb, ytId) {
+    const cleanThumb = String(rawThumb || "").trim();
+    if (ytId && (!cleanThumb || /\/(?:hqdefault|sddefault|default)\.jpg(?:[?#]|$)/i.test(cleanThumb))) {
+        return `https://i.ytimg.com/vi/${ytId}/maxresdefault.jpg`;
+    }
+    if (cleanThumb) return cleanThumb;
+    return ytId ? `https://i.ytimg.com/vi/${ytId}/maxresdefault.jpg` : "";
+}
+
 function attachVideoThumbnailFallbacks(scope) {
     if (!scope) return;
     scope.querySelectorAll("img.wuas-video-img").forEach(img => {
         let step = 0;
-        img.addEventListener("error", () => {
-            const ytId = img.dataset.ytId || "";
-            step += 1;
-            if (ytId && step === 1 && img.src.includes("hqdefault.jpg")) {
-                img.src = `https://i.ytimg.com/vi/${ytId}/mqdefault.jpg`;
-                return;
-            }
+        const showFallback = () => {
             img.classList.add("hidden");
             const fallbackEl = img.parentElement?.querySelector("[data-video-fallback]");
             if (fallbackEl) fallbackEl.classList.remove("hidden");
+        };
+        const tryNextThumb = () => {
+            const ytId = img.dataset.ytId || "";
+            step += 1;
+            if (ytId && step === 1 && /maxresdefault\.jpg/i.test(img.src)) {
+                img.src = `https://i.ytimg.com/vi/${ytId}/mqdefault.jpg`;
+                return;
+            }
+            if (ytId && step === 2 && !/mqdefault\.jpg/i.test(img.src)) {
+                img.src = `https://i.ytimg.com/vi/${ytId}/mqdefault.jpg`;
+                return;
+            }
+            showFallback();
+        };
+        img.addEventListener("error", tryNextThumb);
+        img.addEventListener("load", () => {
+            // YouTube returns a 120x90 grey placeholder when maxresdefault is unavailable
+            if (/maxresdefault\.jpg/i.test(img.src) && img.naturalWidth > 0 && img.naturalWidth <= 120 && img.naturalHeight <= 90) {
+                tryNextThumb();
+            }
         });
+        if (img.complete) {
+            if (img.naturalWidth === 0) {
+                tryNextThumb();
+            } else if (/maxresdefault\.jpg/i.test(img.src) && img.naturalWidth <= 120 && img.naturalHeight <= 90) {
+                tryNextThumb();
+            }
+        }
     });
 }
 
@@ -2795,14 +2825,32 @@ function renderDarsesLibrary(container) {
         }
 
         if (total === 0) {
-            html += `
-            <div class="wuas-darses-base">
-                <div class="wuas-darses-base-icon" aria-hidden="true">${renderDarsFolderIconSvg()}</div>
-                <h2 class="wuas-darses-base-title">No classes added yet</h2>
-                <p class="wuas-darses-base-body">Classes and links for ${escapeHtml(activeFolder.title)} will appear here once published.</p>
-            </div>`;
+            if (darsState.error) {
+                const isPermDenied = darsState.error?.code === "permission-denied" || /permission/i.test(String(darsState.error?.message || ""));
+                html += `
+                <div class="wuas-darses-base">
+                    <div class="wuas-darses-base-icon" aria-hidden="true">${renderDarsFolderIconSvg()}</div>
+                    <h2 class="wuas-darses-base-title">Unable to load classes</h2>
+                    <p class="wuas-darses-base-body">${isPermDenied ? "Public read access to Dars classes is currently blocked by Firestore rules." : `Could not load classes for ${escapeHtml(activeFolder.title)}. Please try again.`}</p>
+                    <div class="flex flex-wrap items-center justify-center gap-2.5 pt-2">
+                        <button type="button" id="wuas-dars-retry-btn" class="wuas-empty-btn wuas-empty-btn--primary">Retry</button>
+                    </div>
+                </div>`;
+            } else {
+                html += `
+                <div class="wuas-darses-base">
+                    <div class="wuas-darses-base-icon" aria-hidden="true">${renderDarsFolderIconSvg()}</div>
+                    <h2 class="wuas-darses-base-title">No classes added yet</h2>
+                    <p class="wuas-darses-base-body">Classes and links for ${escapeHtml(activeFolder.title)} will appear here once published.</p>
+                </div>`;
+            }
             container.innerHTML = html;
             attachDarsThumbnailFallbacks(container);
+            container.querySelector("#wuas-dars-retry-btn")?.addEventListener("click", () => {
+                darsState.loaded = false;
+                darsState.error = null;
+                loadAndRenderDarses(container);
+            });
             container.querySelector("#wuas-dars-back-folders")?.addEventListener("click", () => {
                 selectedDarsFolderId = "";
                 darsState.classSearch = "";
@@ -3086,16 +3134,34 @@ function renderVideosLibrary(container) {
     }
 
     if (allItems.length === 0) {
-        html += `
-        <div class="wuas-empty-state">
-            <h2 class="wuas-empty-title">No videos published yet</h2>
-            <p class="wuas-empty-body">Published lectures and video lessons will appear here.</p>
-            <div class="flex flex-wrap items-center justify-center gap-2.5 pt-2">
-                <button type="button" data-empty-nav="ARTICLES_ALL" class="wuas-empty-btn wuas-empty-btn--primary">Browse Articles</button>
-                <button type="button" data-empty-nav="DARSES" class="wuas-empty-btn">View Darses</button>
-            </div>
-        </div>`;
+        if (videosState.error) {
+            const isPermDenied = videosState.error?.code === "permission-denied" || /permission/i.test(String(videosState.error?.message || ""));
+            html += `
+            <div class="wuas-empty-state">
+                <h2 class="wuas-empty-title">Unable to load videos</h2>
+                <p class="wuas-empty-body">${isPermDenied ? "Public read access to videos is currently blocked by Firestore rules." : "Could not load videos right now. Please try again."}</p>
+                <div class="flex flex-wrap items-center justify-center gap-2.5 pt-2">
+                    <button type="button" id="wuas-videos-retry-btn" class="wuas-empty-btn wuas-empty-btn--primary">Retry</button>
+                    <button type="button" data-empty-nav="ARTICLES_ALL" class="wuas-empty-btn">Browse Articles</button>
+                </div>
+            </div>`;
+        } else {
+            html += `
+            <div class="wuas-empty-state">
+                <h2 class="wuas-empty-title">No videos published yet</h2>
+                <p class="wuas-empty-body">Published lectures and video lessons will appear here.</p>
+                <div class="flex flex-wrap items-center justify-center gap-2.5 pt-2">
+                    <button type="button" data-empty-nav="ARTICLES_ALL" class="wuas-empty-btn wuas-empty-btn--primary">Browse Articles</button>
+                    <button type="button" data-empty-nav="DARSES" class="wuas-empty-btn">View Darses</button>
+                </div>
+            </div>`;
+        }
         container.innerHTML = html;
+        container.querySelector("#wuas-videos-retry-btn")?.addEventListener("click", () => {
+            videosState.loaded = false;
+            videosState.error = null;
+            loadAndRenderVideos(container);
+        });
         container.querySelectorAll("[data-empty-nav]").forEach(btn => btn.addEventListener("click", () => switchToCategory(btn.dataset.emptyNav)));
         return;
     }
@@ -3130,23 +3196,33 @@ function renderVideosLibrary(container) {
         html += `<div class="wuas-videos-grid">`;
         visible.forEach(item => {
             const ytId = item.videoId || extractDarsYouTubeId(item.url || "");
-            const thumbUrl = item.thumbnailUrl || (ytId ? `https://i.ytimg.com/vi/${ytId}/hqdefault.jpg` : "");
+            const parsedYt = parseYouTubeUrl(item.url || "");
+            const youtubeUrl = sanitizeHttpsUrl(parsedYt.valid ? parsedYt.canonicalUrl : (item.url || "")) || (ytId ? `https://www.youtube.com/watch?v=${ytId}` : "#");
+            const thumbUrl = resolveBestYouTubeVideoThumb(item.thumbnailUrl, ytId);
+            const topicLabel = item.channel ? formatDisplayPillLabel(item.channel) : "";
             html += `
-            <button type="button" class="wuas-video-card" data-video-id="${escapeHtml(item.id)}" data-video-url="${escapeHtml(item.url)}" data-video-title="${escapeHtml(item.title)}" data-video-channel="${escapeHtml(item.channel || "")}" aria-label="${escapeHtml(item.title)}">
+            <a href="${escapeHtml(youtubeUrl)}" target="_blank" rel="noopener noreferrer" class="wuas-video-card" data-video-id="${escapeHtml(item.id)}" aria-label="${escapeHtml(item.title)} — Watch on YouTube">
                 <div class="wuas-video-thumb">
                     ${thumbUrl
                         ? `<img src="${escapeHtml(thumbUrl)}" data-yt-id="${escapeHtml(ytId)}" alt="${escapeHtml(item.title)}" class="wuas-video-img" loading="lazy" decoding="async" referrerpolicy="no-referrer">`
                         : `<div class="wuas-video-fallback" aria-hidden="true"></div>`}
                     <div class="wuas-video-fallback hidden" data-video-fallback aria-hidden="true"></div>
                     <span class="wuas-video-scrim" aria-hidden="true"></span>
+                    <span class="wuas-video-source-badge" aria-hidden="true">
+                        <svg viewBox="0 0 24 24" fill="currentColor"><path d="M23.5 6.2a3 3 0 0 0-2.1-2.1C19.5 3.6 12 3.6 12 3.6s-7.5 0-9.4.5A3 3 0 0 0 .5 6.2 31.6 31.6 0 0 0 0 12a31.6 31.6 0 0 0 .5 5.8 3 3 0 0 0 2.1 2.1c1.9.5 9.4.5 9.4.5s7.5 0 9.4-.5a3 3 0 0 0 2.1-2.1A31.6 31.6 0 0 0 24 12a31.6 31.6 0 0 0-.5-5.8ZM9.6 15.6V8.4l6.3 3.6-6.3 3.6Z"/></svg>
+                        <span>YouTube</span>
+                    </span>
                     <span class="wuas-video-play" aria-hidden="true">${renderPlayCircleIconSvg()}</span>
                     ${item.duration ? `<span class="wuas-video-duration tabular-nums">${escapeHtml(item.duration)}</span>` : ""}
                 </div>
                 <div class="wuas-video-meta">
-                    <h2 class="wuas-video-title">${escapeHtml(item.title)}</h2>
-                    ${item.channel ? `<p class="wuas-video-channel">${escapeHtml(formatDisplayPillLabel(item.channel))}</p>` : ""}
+                    <div class="wuas-video-meta-text">
+                        <h2 class="wuas-video-title">${escapeHtml(item.title)}</h2>
+                        ${topicLabel ? `<p class="wuas-video-channel">${escapeHtml(topicLabel)}</p>` : ""}
+                    </div>
+                    <span class="wuas-video-ext-icon" aria-hidden="true">${renderExternalArrowSvg()}</span>
                 </div>
-            </button>`;
+            </a>`;
         });
         html += `</div>`;
     }
@@ -3170,14 +3246,10 @@ function renderVideosLibrary(container) {
         });
     });
 
-    container.querySelectorAll("[data-video-url]").forEach(btn => {
-        btn.addEventListener("click", () => {
-            const videoId = btn.dataset.videoId || "";
-            const url = btn.dataset.videoUrl || "";
-            const title = btn.dataset.videoTitle || "Video";
-            const channel = btn.dataset.videoChannel || "";
-            openYouTubePlayerSheet({ url, title, subtitle: channel, triggerEl: btn });
-            void trackMediaOpen({ itemType: "video", itemId: videoId });
+    container.querySelectorAll("a.wuas-video-card[data-video-id]").forEach(link => {
+        link.addEventListener("click", () => {
+            const videoId = link.dataset.videoId || "";
+            if (videoId) void trackMediaOpen({ itemType: "video", itemId: videoId });
         });
     });
 
