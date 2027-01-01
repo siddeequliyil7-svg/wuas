@@ -2759,6 +2759,90 @@ function attachVideoThumbnailFallbacks(scope) {
     });
 }
 
+let activeInlineVideoState = null;
+
+function stopActiveInlineVideo() {
+    if (!activeInlineVideoState) return;
+    const { cardEl, thumbEl, triggerEl, originalThumbHtml, playingClass, controlsEl } = activeInlineVideoState;
+    activeInlineVideoState = null;
+
+    if (controlsEl && controlsEl.parentNode) {
+        controlsEl.remove();
+    }
+    if (thumbEl) {
+        thumbEl.innerHTML = originalThumbHtml;
+        thumbEl.classList.remove("is-inline-playing");
+        attachVideoThumbnailFallbacks(thumbEl);
+    }
+    if (cardEl) {
+        cardEl.querySelectorAll("[data-inline-play]").forEach(el => {
+            el.classList.remove("hidden");
+            el.setAttribute("aria-expanded", "false");
+        });
+        if (playingClass) cardEl.classList.remove(playingClass);
+    } else if (triggerEl) {
+        triggerEl.classList.remove("hidden");
+        triggerEl.setAttribute("aria-expanded", "false");
+    }
+}
+
+function mountInlineYouTubePlayer({ cardEl, mediaEl, triggerEl, ytId, youtubeUrl, title, itemId, variant = "videos" }) {
+    if (!cardEl || !mediaEl || !ytId) return false;
+    if (activeInlineVideoState && activeInlineVideoState.cardEl === cardEl) {
+        return true;
+    }
+
+    stopActiveInlineVideo();
+
+    const safeYtId = encodeURIComponent(String(ytId).trim());
+    const embedSrc = `https://www.youtube-nocookie.com/embed/${safeYtId}?autoplay=1&rel=0&modestbranding=1`;
+    const safeUrl = sanitizeHttpsUrl(youtubeUrl) || `https://www.youtube.com/watch?v=${safeYtId}`;
+    const originalThumbHtml = mediaEl.innerHTML;
+    const playingClass = variant === "updates" ? "wuas-updates-video-card--playing" : "wuas-video-card--playing";
+
+    const slot = document.createElement("div");
+    slot.className = "wuas-inline-yt-wrap";
+
+    const iframe = document.createElement("iframe");
+    iframe.className = "wuas-inline-yt-iframe";
+    iframe.src = embedSrc;
+    iframe.title = title || "YouTube Video Player";
+    iframe.setAttribute("frameborder", "0");
+    iframe.setAttribute("allow", "accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share; fullscreen");
+    iframe.setAttribute("allowfullscreen", "");
+    iframe.allowFullscreen = true;
+    iframe.setAttribute("referrerpolicy", "strict-origin-when-cross-origin");
+    slot.appendChild(iframe);
+
+    mediaEl.innerHTML = "";
+    mediaEl.appendChild(slot);
+    mediaEl.classList.add("is-inline-playing");
+
+    const controlsEl = document.createElement("div");
+    controlsEl.className = variant === "updates" ? "wuas-inline-yt-controls wuas-inline-yt-controls--dark" : "wuas-inline-yt-controls";
+    controlsEl.innerHTML = `
+        <a href="${escapeHtml(safeUrl)}" target="_blank" rel="noopener noreferrer" class="wuas-inline-yt-fallback-link">Open on YouTube ↗</a>
+        <button type="button" class="wuas-inline-yt-close-btn" aria-label="Close video player">Close ✕</button>
+    `;
+    controlsEl.querySelector(".wuas-inline-yt-close-btn")?.addEventListener("click", (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        stopActiveInlineVideo();
+    });
+
+    if (mediaEl.parentNode) {
+        mediaEl.parentNode.insertBefore(controlsEl, mediaEl.nextSibling);
+    }
+    cardEl.querySelectorAll("[data-inline-play]").forEach(el => {
+        el.setAttribute("aria-expanded", "true");
+    });
+    cardEl.classList.add(playingClass);
+
+    activeInlineVideoState = { cardEl, thumbEl: mediaEl, triggerEl, originalThumbHtml, playingClass, controlsEl };
+    if (itemId) void trackMediaOpen({ itemType: "video", itemId });
+    return true;
+}
+
 function findDarsFolderByIdOrSlug(folders, key) {
     if (!key) return null;
     const clean = String(key).trim();
@@ -3195,34 +3279,38 @@ function renderVideosLibrary(container) {
     } else {
         html += `<div class="wuas-videos-grid">`;
         visible.forEach(item => {
-            const ytId = item.videoId || extractDarsYouTubeId(item.url || "");
             const parsedYt = parseYouTubeUrl(item.url || "");
+            const ytId = item.videoId || (parsedYt.valid ? parsedYt.videoId : "") || extractDarsYouTubeId(item.url || "");
             const youtubeUrl = sanitizeHttpsUrl(parsedYt.valid ? parsedYt.canonicalUrl : (item.url || "")) || (ytId ? `https://www.youtube.com/watch?v=${ytId}` : "#");
             const thumbUrl = resolveBestYouTubeVideoThumb(item.thumbnailUrl, ytId);
             const topicLabel = item.channel ? formatDisplayPillLabel(item.channel) : "";
             html += `
-            <a href="${escapeHtml(youtubeUrl)}" target="_blank" rel="noopener noreferrer" class="wuas-video-card" data-video-id="${escapeHtml(item.id)}" aria-label="${escapeHtml(item.title)} — Watch on YouTube">
-                <div class="wuas-video-thumb">
-                    ${thumbUrl
-                        ? `<img src="${escapeHtml(thumbUrl)}" data-yt-id="${escapeHtml(ytId)}" alt="${escapeHtml(item.title)}" class="wuas-video-img" loading="lazy" decoding="async" referrerpolicy="no-referrer">`
-                        : `<div class="wuas-video-fallback" aria-hidden="true"></div>`}
-                    <div class="wuas-video-fallback hidden" data-video-fallback aria-hidden="true"></div>
-                    <span class="wuas-video-scrim" aria-hidden="true"></span>
-                    <span class="wuas-video-source-badge" aria-hidden="true">
-                        <svg viewBox="0 0 24 24" fill="currentColor"><path d="M23.5 6.2a3 3 0 0 0-2.1-2.1C19.5 3.6 12 3.6 12 3.6s-7.5 0-9.4.5A3 3 0 0 0 .5 6.2 31.6 31.6 0 0 0 0 12a31.6 31.6 0 0 0 .5 5.8 3 3 0 0 0 2.1 2.1c1.9.5 9.4.5 9.4.5s7.5 0 9.4-.5a3 3 0 0 0 2.1-2.1A31.6 31.6 0 0 0 24 12a31.6 31.6 0 0 0-.5-5.8ZM9.6 15.6V8.4l6.3 3.6-6.3 3.6Z"/></svg>
-                        <span>YouTube</span>
-                    </span>
-                    <span class="wuas-video-play" aria-hidden="true">${renderPlayCircleIconSvg()}</span>
-                    ${item.duration ? `<span class="wuas-video-duration tabular-nums">${escapeHtml(item.duration)}</span>` : ""}
+            <article class="wuas-video-card" data-video-card data-video-id="${escapeHtml(item.id)}" data-yt-id="${escapeHtml(ytId)}" data-video-url="${escapeHtml(youtubeUrl)}" data-video-title="${escapeHtml(item.title)}">
+                <div class="wuas-video-thumb" data-inline-media>
+                    <a href="${escapeHtml(youtubeUrl)}" target="_blank" rel="noopener noreferrer" class="wuas-video-thumb-trigger" data-inline-play aria-label="Play ${escapeHtml(item.title)}" aria-expanded="false">
+                        ${thumbUrl
+                            ? `<img src="${escapeHtml(thumbUrl)}" data-yt-id="${escapeHtml(ytId)}" alt="${escapeHtml(item.title)}" class="wuas-video-img" loading="lazy" decoding="async" referrerpolicy="no-referrer">`
+                            : `<div class="wuas-video-fallback" aria-hidden="true"></div>`}
+                        <div class="wuas-video-fallback hidden" data-video-fallback aria-hidden="true"></div>
+                        <span class="wuas-video-scrim" aria-hidden="true"></span>
+                        <span class="wuas-video-source-badge" aria-hidden="true">
+                            <svg viewBox="0 0 24 24" fill="currentColor"><path d="M23.5 6.2a3 3 0 0 0-2.1-2.1C19.5 3.6 12 3.6 12 3.6s-7.5 0-9.4.5A3 3 0 0 0 .5 6.2 31.6 31.6 0 0 0 0 12a31.6 31.6 0 0 0 .5 5.8 3 3 0 0 0 2.1 2.1c1.9.5 9.4.5 9.4.5s7.5 0 9.4-.5a3 3 0 0 0 2.1-2.1A31.6 31.6 0 0 0 24 12a31.6 31.6 0 0 0-.5-5.8ZM9.6 15.6V8.4l6.3 3.6-6.3 3.6Z"/></svg>
+                            <span>YouTube</span>
+                        </span>
+                        <span class="wuas-video-play" aria-hidden="true">${renderPlayCircleIconSvg()}</span>
+                        ${item.duration ? `<span class="wuas-video-duration tabular-nums">${escapeHtml(item.duration)}</span>` : ""}
+                    </a>
                 </div>
                 <div class="wuas-video-meta">
                     <div class="wuas-video-meta-text">
-                        <h2 class="wuas-video-title">${escapeHtml(item.title)}</h2>
+                        <h2 class="wuas-video-title">
+                            <a href="${escapeHtml(youtubeUrl)}" target="_blank" rel="noopener noreferrer" class="wuas-video-title-link" data-inline-play>${escapeHtml(item.title)}</a>
+                        </h2>
                         ${topicLabel ? `<p class="wuas-video-channel">${escapeHtml(topicLabel)}</p>` : ""}
                     </div>
-                    <span class="wuas-video-ext-icon" aria-hidden="true">${renderExternalArrowSvg()}</span>
+                    <a href="${escapeHtml(youtubeUrl)}" target="_blank" rel="noopener noreferrer" class="wuas-video-ext-icon" aria-label="Open ${escapeHtml(item.title)} on YouTube" title="Open on YouTube">${renderExternalArrowSvg()}</a>
                 </div>
-            </a>`;
+            </article>`;
         });
         html += `</div>`;
     }
@@ -3235,6 +3323,7 @@ function renderVideosLibrary(container) {
         </div>`;
     }
 
+    stopActiveInlineVideo();
     container.innerHTML = html;
     attachVideoThumbnailFallbacks(container);
 
@@ -3246,10 +3335,27 @@ function renderVideosLibrary(container) {
         });
     });
 
-    container.querySelectorAll("a.wuas-video-card[data-video-id]").forEach(link => {
-        link.addEventListener("click", () => {
-            const videoId = link.dataset.videoId || "";
-            if (videoId) void trackMediaOpen({ itemType: "video", itemId: videoId });
+    container.querySelectorAll("[data-video-card]").forEach(cardEl => {
+        const mediaEl = cardEl.querySelector("[data-inline-media]");
+        const ytId = cardEl.dataset.ytId || "";
+        const youtubeUrl = cardEl.dataset.videoUrl || "";
+        const title = cardEl.dataset.videoTitle || "Video";
+        const itemId = cardEl.dataset.videoId || "";
+        cardEl.addEventListener("click", (e) => {
+            const trigger = e.target.closest("[data-inline-play]");
+            if (!trigger || !cardEl.contains(trigger)) return;
+            if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || !ytId) return;
+            e.preventDefault();
+            mountInlineYouTubePlayer({
+                cardEl,
+                mediaEl,
+                triggerEl: trigger,
+                ytId,
+                youtubeUrl,
+                title,
+                itemId,
+                variant: "videos"
+            });
         });
     });
 
@@ -3284,13 +3390,12 @@ function loadAndRenderVideos(container) {
         });
 }
 
-function buildFeaturedTopicArticleCard(art, savedSet) {
+function buildFeaturedTopicArticleCard(art, _savedSet) {
     const cleanTitle = stripMarkdown(art.title || "").trim() || "Untitled";
     const storyUrl = getStoryUrl(art) || "#";
     const catName = art.category ? categoryLabel(normalizeCategoryName(art.category)) : "";
     const authorName = String(art.author || "").trim();
     const excerptText = stripMarkdown(art.excerpt || "").trim();
-    const isSaved = savedSet.has(art.id);
     const thumbMarkup = buildCardImageMarkup(art, "wuas-topic-feat-img", cleanTitle, 800, 450, true, "/article-placeholder.svg");
 
     return `
@@ -3307,18 +3412,14 @@ function buildFeaturedTopicArticleCard(art, savedSet) {
                 ${authorName ? `<p class="wuas-mag-author">${escapeHtml(authorName)}</p>` : ""}
             </div>
         </a>
-        <button type="button" class="wuas-topic-save-btn${isSaved ? " is-saved" : ""}" data-save-article-id="${escapeHtml(art.id)}" aria-pressed="${isSaved ? "true" : "false"}" aria-label="${isSaved ? "Remove bookmark" : "Save article"}">
-            ${renderBookmarkIconSvg(isSaved)}
-        </button>
     </article>`;
 }
 
-function buildMagazineArticleRow(art, savedSet) {
+function buildMagazineArticleRow(art, _savedSet) {
     const cleanTitle = stripMarkdown(art.title || "").trim() || "Untitled";
     const storyUrl = getStoryUrl(art) || "#";
     const catName = art.category ? categoryLabel(normalizeCategoryName(art.category)) : "";
     const authorName = String(art.author || "").trim();
-    const isSaved = savedSet.has(art.id);
     const thumbMarkup = buildCardImageMarkup(art, "wuas-mag-img", cleanTitle, 400, 300, false, "/article-placeholder.svg");
 
     return `
@@ -3334,9 +3435,6 @@ function buildMagazineArticleRow(art, savedSet) {
                 ${thumbMarkup}
             </div>
         </a>
-        <button type="button" class="wuas-mag-save-btn${isSaved ? " is-saved" : ""}" data-save-article-id="${escapeHtml(art.id)}" aria-pressed="${isSaved ? "true" : "false"}" aria-label="${isSaved ? "Remove bookmark" : "Save article"}">
-            ${renderBookmarkIconSvg(isSaved)}
-        </button>
     </article>`;
 }
 
@@ -3438,19 +3536,6 @@ function renderWuasSectionFeed(container, kind) {
     const searchInput = container.querySelector("#wuas-articles-search");
 
     function bindArticleListEvents() {
-        listEl.querySelectorAll("[data-save-article-id]").forEach(btn => {
-            btn.addEventListener("click", (e) => {
-                e.preventDefault();
-                e.stopPropagation();
-                const artId = btn.dataset.saveArticleId;
-                const savedNow = toggleSavedArticleId(artId);
-                btn.classList.toggle("is-saved", savedNow);
-                btn.setAttribute("aria-pressed", savedNow ? "true" : "false");
-                btn.setAttribute("aria-label", savedNow ? "Remove bookmark" : "Save article");
-                btn.innerHTML = renderBookmarkIconSvg(savedNow);
-            });
-        });
-
         listEl.querySelectorAll("[data-toggle-topic]").forEach(btn => {
             btn.addEventListener("click", () => {
                 const key = btn.dataset.toggleTopic;
@@ -3640,12 +3725,23 @@ function getSafeUpdateThumb(rawUrl = "") {
     return "";
 }
 
-function resolveAutoFallbackUpdates(videos = [], darsFolders = [], darsClasses = []) {
+function isDarsUpdateItem(item) {
+    if (!item || typeof item !== "object") return false;
+    const rawType = String(item.sourceType || item.type || "").trim().toLowerCase();
+    if (rawType === "dars" || rawType === "dars_category" || rawType === "dars_class") return true;
+    const rawKey = String(item.key || "").trim().toLowerCase();
+    if (rawKey.startsWith("dars:") || rawKey.startsWith("dars_class:") || rawKey.startsWith("dars_category:")) return true;
+    const rawLink = String(item.link || "").trim().toLowerCase();
+    if (rawLink.startsWith("#darses")) return true;
+    return false;
+}
+
+function resolveAutoFallbackUpdates(videos = [], _darsFolders = [], _darsClasses = []) {
     const candidates = [];
     const seen = new Set();
 
     const pushCandidate = (item) => {
-        if (!item || !item.title || !item.key || seen.has(item.key)) return;
+        if (!item || !item.title || !item.key || seen.has(item.key) || isDarsUpdateItem(item)) return;
         seen.add(item.key);
         candidates.push(item);
     };
@@ -3653,11 +3749,13 @@ function resolveAutoFallbackUpdates(videos = [], darsFolders = [], darsClasses =
     getWuasStandaloneArticles(allArticles).filter(a => !a._isFallback).forEach(a => {
         const dateMs = parseUpdateTimestampMs(a.publishedAt || a.createdAt || a.updatedAt || a.date || 0)
             || parseTimestampMillis(a);
+        const catText = a.category ? categoryLabel(normalizeCategoryName(a.category)) : "";
         pushCandidate({
             key: `article:${a.id}`,
             kind: "existing",
             sourceType: "article",
             sourceId: a.id,
+            categoryLabel: catText || "Article",
             title: stripMarkdown(a.title || "").trim(),
             text: "",
             imageUrl: getSafeUpdateThumb(getHomeCardImageUrl(a, "") || getArticleImageUrl(a, "")),
@@ -3674,6 +3772,7 @@ function resolveAutoFallbackUpdates(videos = [], darsFolders = [], darsClasses =
             kind: "existing",
             sourceType: "book",
             sourceId: b.id,
+            categoryLabel: "Book",
             title: stripMarkdown(b.title || "").trim(),
             text: "",
             imageUrl: getSafeUpdateThumb(getHomeCardImageUrl(b, "") || getArticleImageUrl(b, "")),
@@ -3684,7 +3783,8 @@ function resolveAutoFallbackUpdates(videos = [], darsFolders = [], darsClasses =
 
     (Array.isArray(videos) ? videos : []).filter(v => v && v.status === "published").forEach(v => {
         const parsed = parseYouTubeUrl(v.url || "");
-        const thumb = v.thumbnailUrl || (parsed.valid && parsed.videoId ? `https://i.ytimg.com/vi/${parsed.videoId}/hqdefault.jpg` : "");
+        const ytId = v.videoId || (parsed.valid ? parsed.videoId : "");
+        const thumb = resolveBestYouTubeVideoThumb(v.thumbnailUrl, ytId);
         pushCandidate({
             key: `video:${v.id}`,
             kind: "existing",
@@ -3693,41 +3793,18 @@ function resolveAutoFallbackUpdates(videos = [], darsFolders = [], darsClasses =
             title: stripMarkdown(v.title || "").trim(),
             text: "",
             imageUrl: getSafeUpdateThumb(thumb),
-            link: sanitizeHttpsUrl(v.url || ""),
+            link: sanitizeHttpsUrl(parsed.valid ? parsed.canonicalUrl : (v.url || "")),
             videoMeta: v,
             dateMs: parseUpdateTimestampMs(v.createdAt || v.updatedAt || 0)
         });
     });
 
-    const folderById = new Map((Array.isArray(darsFolders) ? darsFolders : []).map(f => [f.id, f]));
-    (Array.isArray(darsClasses) ? darsClasses : []).filter(c => c && c.status === "published").forEach(c => {
-        const folder = folderById.get(c.categoryId || "");
-        const rawUrl = c.url || "";
-        const ytId = c.videoId || extractDarsYouTubeId(rawUrl);
-        const thumb = ytId ? `https://i.ytimg.com/vi/${ytId}/hqdefault.jpg` : (folder?.coverUrl || "");
-        pushCandidate({
-            key: `dars_class:${c.id}`,
-            kind: "existing",
-            sourceType: "dars_class",
-            sourceId: c.id,
-            sourceFolderId: c.categoryId || "",
-            title: stripMarkdown(c.title || "").trim(),
-            text: "",
-            imageUrl: getSafeUpdateThumb(thumb),
-            link: sanitizeHttpsUrl(rawUrl),
-            darsClassMeta: c,
-            darsFolderId: folder?.id || c.categoryId || "",
-            darsFolderSlug: folder?.slug || folder?.id || "",
-            dateMs: parseUpdateTimestampMs(c.createdAt || c.updatedAt || 0)
-        });
-    });
-
     candidates.sort((a, b) => (b.dateMs || 0) - (a.dateMs || 0));
-    return candidates.slice(0, 5);
+    return candidates;
 }
 
-function hydrateAdminUpdateItem(item, videos = [], darsFolders = [], darsClasses = []) {
-    if (!item) return null;
+function hydrateAdminUpdateItem(item, videos = [], _darsFolders = [], _darsClasses = []) {
+    if (!item || isDarsUpdateItem(item)) return null;
     if (item.kind !== "existing") {
         return {
             ...item,
@@ -3740,8 +3817,12 @@ function hydrateAdminUpdateItem(item, videos = [], darsFolders = [], darsClasses
     if (st === "article" || st === "book") {
         const found = allArticles.find(a => a && a.id === item.sourceId);
         if (found) {
+            const catText = st === "book"
+                ? "Book"
+                : (found.category ? categoryLabel(normalizeCategoryName(found.category)) : "Article");
             return {
                 ...item,
+                categoryLabel: item.categoryLabel || catText,
                 title: item.title || stripMarkdown(found.title || ""),
                 imageUrl: getSafeUpdateThumb(item.imageUrl || getHomeCardImageUrl(found, "") || getArticleImageUrl(found, "")),
                 link: getStoryUrl(found) || sanitizeUpdateLink(item.link || ""),
@@ -3755,49 +3836,14 @@ function hydrateAdminUpdateItem(item, videos = [], darsFolders = [], darsClasses
         const found = (Array.isArray(videos) ? videos : []).find(v => v && v.id === item.sourceId);
         if (found) {
             const parsed = parseYouTubeUrl(found.url || "");
-            const thumb = found.thumbnailUrl || (parsed.valid && parsed.videoId ? `https://i.ytimg.com/vi/${parsed.videoId}/hqdefault.jpg` : "");
+            const ytId = found.videoId || (parsed.valid ? parsed.videoId : "");
+            const thumb = resolveBestYouTubeVideoThumb(found.thumbnailUrl, ytId);
             return {
                 ...item,
                 title: item.title || found.title,
                 imageUrl: getSafeUpdateThumb(item.imageUrl || thumb),
-                link: sanitizeHttpsUrl(found.url || item.link || ""),
+                link: sanitizeHttpsUrl(parsed.valid ? parsed.canonicalUrl : (found.url || item.link || "")),
                 videoMeta: found,
-                dateMs: item.dateMs || parseUpdateTimestampMs(found.createdAt || found.updatedAt || 0)
-            };
-        }
-        return { ...item, link: sanitizeUpdateLink(item.link || ""), imageUrl: getSafeUpdateThumb(item.imageUrl || "") };
-    }
-
-    if (st === "dars_category" || st === "dars") {
-        const folder = (Array.isArray(darsFolders) ? darsFolders : []).find(f => f && (f.id === item.sourceId || f.slug === item.sourceId));
-        const folderId = folder?.id || item.sourceId || "";
-        const slugOrId = folder?.slug || folderId;
-        return {
-            ...item,
-            title: item.title || folder?.title || "",
-            imageUrl: getSafeUpdateThumb(item.imageUrl || folder?.coverUrl || ""),
-            link: slugOrId ? `#darses/${encodeURIComponent(slugOrId)}` : "#darses",
-            darsFolderId: folderId,
-            darsFolderSlug: slugOrId,
-            dateMs: item.dateMs || parseUpdateTimestampMs(folder?.createdAt || folder?.updatedAt || 0)
-        };
-    }
-
-    if (st === "dars_class") {
-        const found = (Array.isArray(darsClasses) ? darsClasses : []).find(c => c && c.id === item.sourceId);
-        if (found) {
-            const folder = (Array.isArray(darsFolders) ? darsFolders : []).find(f => f && f.id === (found.categoryId || item.sourceFolderId));
-            const rawUrl = found.url || item.link || "";
-            const ytId = found.videoId || extractDarsYouTubeId(rawUrl);
-            const thumb = ytId ? `https://i.ytimg.com/vi/${ytId}/hqdefault.jpg` : (folder?.coverUrl || "");
-            return {
-                ...item,
-                title: item.title || found.title,
-                imageUrl: getSafeUpdateThumb(item.imageUrl || thumb),
-                link: sanitizeHttpsUrl(rawUrl),
-                darsClassMeta: found,
-                darsFolderId: folder?.id || found.categoryId || "",
-                darsFolderSlug: folder?.slug || folder?.id || "",
                 dateMs: item.dateMs || parseUpdateTimestampMs(found.createdAt || found.updatedAt || 0)
             };
         }
@@ -3813,132 +3859,175 @@ async function renderHomeUpdatesInto(container) {
     const reqId = ++homeUpdatesRequestId;
 
     try {
-        const [setting, videos, darsData] = await Promise.all([
+        const [setting, videos] = await Promise.all([
             fetchHomeUpdatesSetting(),
             (videosState.loaded && Array.isArray(videosState.items))
                 ? Promise.resolve(videosState.items)
-                : fetchVideos().catch(() => []),
-            (darsState.loaded && Array.isArray(darsState.folders))
-                ? Promise.resolve({ folders: darsState.folders, classes: darsState.classes })
-                : fetchDarsData().catch(() => ({ folders: [], classes: [] }))
+                : fetchVideos().catch(() => [])
         ]);
 
         if (reqId !== homeUpdatesRequestId || !section.isConnected) return;
 
-        const darsFolders = Array.isArray(darsData?.folders) ? darsData.folders : [];
-        const darsClasses = Array.isArray(darsData?.classes) ? darsData.classes : [];
-        const visibleAdminItems = (setting?.items || []).filter(it => it && it.visible !== false);
-
-        const autoItems = visibleAdminItems.length > 0
-            ? []
-            : resolveAutoFallbackUpdates(videos, darsFolders, darsClasses);
-
+        const visibleAdminItems = (setting?.items || []).filter(it => it && it.visible !== false && !isDarsUpdateItem(it));
+        const autoItems = resolveAutoFallbackUpdates(videos);
         const resolvedItems = visibleAdminItems.length > 0
-            ? visibleAdminItems.map(it => hydrateAdminUpdateItem(it, videos, darsFolders, darsClasses)).filter(Boolean)
+            ? visibleAdminItems.map(it => hydrateAdminUpdateItem(it, videos)).filter(Boolean)
             : autoItems;
 
-        if (resolvedItems.length === 0) {
+        // 1. Exactly 2 direct-link YouTube video cards
+        const pickedVideos = [];
+        const seenVideoKeys = new Set();
+        const pushVideoCard = (entry) => {
+            if (!entry || pickedVideos.length >= 2) return;
+            const rawUrl = entry.videoMeta?.url || entry.link || "";
+            const parsedYt = parseYouTubeUrl(rawUrl);
+            const ytId = entry.videoMeta?.videoId || (parsedYt.valid ? parsedYt.videoId : "") || extractDarsYouTubeId(rawUrl);
+            const youtubeUrl = sanitizeHttpsUrl(parsedYt.valid ? parsedYt.canonicalUrl : rawUrl) || (ytId ? `https://www.youtube.com/watch?v=${ytId}` : "");
+            if (!youtubeUrl) return;
+            const dedupeKey = entry.sourceId || ytId || youtubeUrl;
+            if (seenVideoKeys.has(dedupeKey)) return;
+            seenVideoKeys.add(dedupeKey);
+            const thumbUrl = resolveBestYouTubeVideoThumb(entry.imageUrl || entry.videoMeta?.thumbnailUrl, ytId);
+            const title = stripMarkdown(entry.title || entry.videoMeta?.title || "Untitled Video").trim();
+            pickedVideos.push({
+                id: entry.sourceId || entry.videoMeta?.id || "",
+                title,
+                youtubeUrl,
+                ytId,
+                thumbUrl,
+                duration: entry.videoMeta?.duration || ""
+            });
+        };
+
+        resolvedItems.filter(it => it.sourceType === "video").forEach(pushVideoCard);
+        sortVideoItems((Array.isArray(videos) ? videos : []).filter(v => v && v.status === "published")).forEach(v => {
+            pushVideoCard({
+                sourceType: "video",
+                sourceId: v.id,
+                title: v.title,
+                imageUrl: v.thumbnailUrl,
+                link: v.url,
+                videoMeta: v
+            });
+        });
+
+        // 2. 5 to 6 compact horizontal article cards (excluding DARS and videos)
+        const pickedArticles = [];
+        const seenArticleKeys = new Set();
+        const pushArticleCard = (entry) => {
+            if (!entry || isDarsUpdateItem(entry) || entry.sourceType === "video" || pickedArticles.length >= 6) return;
+            const title = stripMarkdown(entry.title || "").trim();
+            if (!title) return;
+            const dedupeKey = entry.key || (entry.sourceId ? `${entry.sourceType || "item"}:${entry.sourceId}` : entry.link || title);
+            if (seenArticleKeys.has(dedupeKey)) return;
+            seenArticleKeys.add(dedupeKey);
+            pickedArticles.push(entry);
+        };
+
+        resolvedItems.filter(it => it.sourceType !== "video" && !isDarsUpdateItem(it)).forEach(pushArticleCard);
+        autoItems.filter(it => it.sourceType === "article" || it.sourceType === "book").forEach(pushArticleCard);
+
+        if (pickedVideos.length === 0 && pickedArticles.length === 0) {
             section.innerHTML = "";
             section.classList.add("hidden");
             return;
         }
 
-        const rowsHtml = resolvedItems.map((item, idx) => {
-            const typeKey = item.sourceType === "dars_category" || item.sourceType === "dars_class" ? "dars" : (item.sourceType || "custom");
-            const typeLabel = item.isDemo ? "Demo Preview" : (UPDATE_TYPE_LABELS[item.sourceType] || "Update");
-            const dateText = formatUpdateDate(item.dateMs);
-            const fallbackSvg = UPDATE_FALLBACK_ICON_SVGS[typeKey] || UPDATE_FALLBACK_ICON_SVGS.custom;
-            const thumbHtml = item.imageUrl
-                ? `<div class="wuas-update-thumb"><img src="${escapeHtml(item.imageUrl)}" alt="${escapeHtml(item.title)}" loading="lazy" decoding="async" onerror="this.parentElement.classList.add('wuas-update-thumb--fallback');this.remove();"></div>`
-                : `<div class="wuas-update-thumb wuas-update-thumb--fallback" aria-hidden="true">${fallbackSvg}</div>`;
-            const bodyHtml = `
-                <div class="wuas-update-body">
-                    <div class="wuas-update-meta-top">
-                        <span class="wuas-update-type">${escapeHtml(typeLabel)}</span>
-                        ${dateText ? `<span class="wuas-update-date tabular-nums">${escapeHtml(dateText)}</span>` : ""}
-                    </div>
-                    <h3 class="wuas-update-title">${escapeHtml(item.title)}</h3>
-                    ${item.text ? `<p class="wuas-update-text">${escapeHtml(item.text)}</p>` : ""}
+        const videosHtml = pickedVideos.length > 0 ? `
+            <div class="wuas-updates-band">
+                <div class="wuas-updates-head">
+                    <h2 class="wuas-updates-heading">Videos</h2>
+                    <button type="button" class="wuas-updates-more-btn" id="wuas-updates-view-videos">
+                        <span>View all</span>
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18l6-6-6-6"/></svg>
+                    </button>
                 </div>
-                ${thumbHtml}
-            `;
+                <div class="wuas-updates-videos-grid">
+                    ${pickedVideos.map(v => `
+                    <article class="wuas-updates-video-card" data-update-video-card data-update-video-id="${escapeHtml(v.id)}" data-yt-id="${escapeHtml(v.ytId)}" data-video-url="${escapeHtml(v.youtubeUrl)}" data-video-title="${escapeHtml(v.title)}">
+                        <div class="wuas-updates-video-thumb" data-inline-media>
+                            <a href="${escapeHtml(v.youtubeUrl)}" target="_blank" rel="noopener noreferrer" class="wuas-video-thumb-trigger" data-inline-play aria-label="Play ${escapeHtml(v.title)}" aria-expanded="false">
+                                ${v.thumbUrl
+                                    ? `<img src="${escapeHtml(v.thumbUrl)}" data-yt-id="${escapeHtml(v.ytId)}" alt="${escapeHtml(v.title)}" class="wuas-video-img" loading="lazy" decoding="async" referrerpolicy="no-referrer">`
+                                    : `<div class="wuas-video-fallback" aria-hidden="true"></div>`}
+                                <div class="wuas-video-fallback hidden" data-video-fallback aria-hidden="true"></div>
+                                <span class="wuas-updates-video-scrim" aria-hidden="true"></span>
+                                <span class="wuas-updates-video-play" aria-hidden="true">${renderPlayCircleIconSvg()}</span>
+                                ${v.duration ? `<span class="wuas-updates-video-duration tabular-nums">${escapeHtml(v.duration)}</span>` : ""}
+                            </a>
+                        </div>
+                        <h3 class="wuas-updates-video-title">
+                            <a href="${escapeHtml(v.youtubeUrl)}" target="_blank" rel="noopener noreferrer" class="wuas-updates-video-title-link" data-inline-play>${escapeHtml(v.title)}</a>
+                        </h3>
+                    </article>`).join("")}
+                </div>
+            </div>` : "";
 
-            const isInteractive = Boolean(item.link || item.videoMeta || item.darsClassMeta || item.darsFolderSlug);
-            if (!isInteractive) {
-                return `<div class="wuas-update-row wuas-update-row--static" data-update-idx="${idx}">${bodyHtml}</div>`;
-            }
+        const articlesHtml = pickedArticles.length > 0 ? `
+            <div class="wuas-updates-band${pickedVideos.length > 0 ? " wuas-updates-band--articles" : ""}">
+                <div class="wuas-updates-head wuas-updates-head--articles">
+                    <h2 class="wuas-updates-heading">Updates</h2>
+                </div>
+                <div class="wuas-updates-list">
+                    ${pickedArticles.map(item => {
+                        const catLabel = item.isDemo
+                            ? "Preview"
+                            : (item.categoryLabel || UPDATE_TYPE_LABELS[item.sourceType] || "Article");
+                        const dateText = formatUpdateDate(item.dateMs);
+                        const fallbackSvg = UPDATE_FALLBACK_ICON_SVGS[item.sourceType] || UPDATE_FALLBACK_ICON_SVGS.article;
+                        const thumbHtml = item.imageUrl
+                            ? `<div class="wuas-update-thumb"><img src="${escapeHtml(item.imageUrl)}" alt="${escapeHtml(item.title)}" loading="lazy" decoding="async" onerror="this.parentElement.classList.add('wuas-update-thumb--fallback');this.remove();"></div>`
+                            : `<div class="wuas-update-thumb wuas-update-thumb--fallback" aria-hidden="true">${fallbackSvg}</div>`;
+                        const innerHtml = `
+                            <div class="wuas-update-body">
+                                <span class="wuas-update-type">${escapeHtml(catLabel)}</span>
+                                <h3 class="wuas-update-title">${escapeHtml(item.title)}</h3>
+                                ${dateText ? `<span class="wuas-update-date tabular-nums">${escapeHtml(dateText)}</span>` : ""}
+                            </div>
+                            ${thumbHtml}
+                        `;
+                        const href = sanitizeUpdateLink(item.link || "");
+                        if (!href) {
+                            return `<div class="wuas-update-row wuas-update-row--static">${innerHtml}</div>`;
+                        }
+                        const isExternal = /^https:\/\//i.test(href);
+                        return `<a class="wuas-update-row" href="${escapeHtml(href)}"${isExternal ? ` target="_blank" rel="noopener noreferrer"` : ""}>${innerHtml}</a>`;
+                    }).join("")}
+                </div>
+            </div>` : "";
 
-            const isExternal = /^https:\/\//i.test(item.link || "")
-                && !item.videoMeta
-                && !item.darsClassMeta;
-            const externalAttrs = isExternal ? ` target="_blank" rel="noopener noreferrer"` : "";
-            const href = (item.videoMeta || item.darsClassMeta || item.darsFolderSlug)
-                ? (item.darsFolderSlug && (item.sourceType === "dars_category" || item.sourceType === "dars")
-                    ? `#darses/${encodeURIComponent(item.darsFolderSlug)}`
-                    : (item.link || "#"))
-                : item.link;
-
-            return `<a class="wuas-update-row" href="${escapeHtml(href)}" data-update-idx="${idx}"${externalAttrs}>${bodyHtml}</a>`;
-        }).join("");
-
-        section.innerHTML = `
-            <div class="wuas-updates-head">
-                <h2 class="wuas-updates-heading">Updates</h2>
-            </div>
-            <div class="wuas-updates-list">
-                ${rowsHtml}
-            </div>
-        `;
+        stopActiveInlineVideo();
+        section.innerHTML = `<div class="wuas-updates-dark-inner">${videosHtml}${articlesHtml}</div>`;
         section.classList.remove("hidden");
 
-        section.querySelectorAll("a[data-update-idx]").forEach(el => {
-            el.addEventListener("click", (e) => {
-                const idx = Number(el.dataset.updateIdx);
-                const item = resolvedItems[idx];
-                if (!item) return;
+        attachVideoThumbnailFallbacks(section);
 
-                if (item.sourceType === "video" && (item.videoMeta || item.link)) {
-                    const url = item.videoMeta?.url || item.link;
-                    const parsed = parseYouTubeUrl(url);
-                    if (parsed.valid) {
-                        e.preventDefault();
-                        void trackMediaOpen({ itemType: "video", itemId: item.sourceId || parsed.videoId || "" });
-                        openYouTubePlayerSheet({
-                            url,
-                            title: item.title,
-                            subtitle: item.videoMeta?.channel || ""
-                        });
-                        return;
-                    }
-                }
+        section.querySelector("#wuas-updates-view-videos")?.addEventListener("click", () => {
+            stopActiveInlineVideo();
+            switchToCategory("VIDEOS");
+        });
 
-                if (item.sourceType === "dars_class") {
-                    const url = item.darsClassMeta ? getDarsExternalPlayUrl(item.darsClassMeta) : item.link;
-                    const parsed = parseYouTubeUrl(url);
-                    if (parsed.valid) {
-                        e.preventDefault();
-                        void trackMediaOpen({ itemType: "dars_class", itemId: item.sourceId || "", bookId: item.darsFolderId || item.sourceFolderId || "" });
-                        openYouTubePlayerSheet({
-                            url,
-                            title: item.title,
-                            subtitle: ""
-                        });
-                        return;
-                    }
-                    if (url && isTelegramUrl(url)) {
-                        e.preventDefault();
-                        void trackMediaOpen({ itemType: "dars_class", itemId: item.sourceId || "", bookId: item.darsFolderId || item.sourceFolderId || "" });
-                        window.open(url, "_blank", "noopener,noreferrer");
-                        return;
-                    }
-                }
-
-                if ((item.sourceType === "dars_category" || item.sourceType === "dars") && item.darsFolderId) {
-                    e.preventDefault();
-                    selectedDarsFolderId = item.darsFolderId;
-                    switchToCategory("DARSES");
-                    return;
-                }
+        section.querySelectorAll("[data-update-video-card]").forEach(cardEl => {
+            const mediaEl = cardEl.querySelector("[data-inline-media]");
+            const ytId = cardEl.dataset.ytId || "";
+            const youtubeUrl = cardEl.dataset.videoUrl || "";
+            const title = cardEl.dataset.videoTitle || "Video";
+            const itemId = cardEl.dataset.updateVideoId || "";
+            cardEl.addEventListener("click", (e) => {
+                const trigger = e.target.closest("[data-inline-play]");
+                if (!trigger || !cardEl.contains(trigger)) return;
+                if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || !ytId) return;
+                e.preventDefault();
+                mountInlineYouTubePlayer({
+                    cardEl,
+                    mediaEl,
+                    triggerEl: trigger,
+                    ytId,
+                    youtubeUrl,
+                    title,
+                    itemId,
+                    variant: "updates"
+                });
             });
         });
     } catch (_) {
@@ -4082,6 +4171,7 @@ function attachBookShelfListeners() {
 }
 
 function switchToCategory(cat, options = {}) {
+    stopActiveInlineVideo();
     const skipHistory = Boolean(options?.skipHistory);
     const skipScroll = Boolean(options?.skipScroll);
     if (typeof window.showNuqthaView === "function") {
