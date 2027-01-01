@@ -16,7 +16,7 @@ import {
     signInWithEmailPassword,
     signOutUser
 } from "./js/auth-system.js";
-import { runAction } from "./js/admin-actions.js";
+import { assertApprovedAdmin, runAction } from "./js/admin-actions.js";
 import { addDoc, setDoc, updateDoc, deleteDoc, uploadImageDataUrl, uploadFile, getAdminWriteErrorMessage } from "./js/admin-write-guard.js";
 import {
     getAdminImageFields,
@@ -7647,6 +7647,30 @@ function buildJsonExportPayload(collectionsMap, homeUpdatesData, projectId) {
     };
 }
 
+function isPlainJsonObject(value) {
+    return Boolean(value) && typeof value === "object" && !Array.isArray(value) && !value.__wuas_type__;
+}
+
+function isNestedCollectionDataMap(candidate) {
+    if (!isPlainJsonObject(candidate)) return false;
+    const entries = Object.entries(candidate);
+    if (entries.length === 0) return false;
+    return entries.every(([nestedId, nestedDoc]) =>
+        !UNSAFE_JSON_KEYS.has(nestedId) &&
+        isValidBackupDocId(nestedId) &&
+        isPlainJsonObject(nestedDoc)
+    );
+}
+
+function appendDocsFromArray(targetDocsObj, list) {
+    for (const item of list) {
+        if (!isPlainJsonObject(item)) continue;
+        const rawId = item.id ?? item.docId ?? item._id;
+        if (!isValidBackupDocId(rawId)) continue;
+        targetDocsObj[rawId] = item;
+    }
+}
+
 function parseJsonImportPayload(raw) {
     if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
         throw new Error("Invalid JSON backup file: expected a JSON object at the root.");
@@ -7659,17 +7683,41 @@ function parseJsonImportPayload(raw) {
 
     for (const colName of JSON_BACKUP_COLLECTIONS) {
         const bucket = sourceCollections[colName];
-        if (!bucket || typeof bucket !== "object" || Array.isArray(bucket)) {
+        const docsObj = {};
+        if (Array.isArray(bucket)) {
+            appendDocsFromArray(docsObj, bucket);
+            totalDocs += Object.keys(docsObj).length;
+            collections[colName] = docsObj;
+            continue;
+        }
+        if (!bucket || typeof bucket !== "object") {
             collections[colName] = {};
             continue;
         }
-        const docsObj = {};
+
         for (const [docId, docData] of Object.entries(bucket)) {
-            if (!isValidBackupDocId(docId)) continue;
-            if (!docData || typeof docData !== "object" || Array.isArray(docData)) continue;
+            if (UNSAFE_JSON_KEYS.has(docId) || !isValidBackupDocId(docId)) continue;
+            if (docId === "data") continue;
+            if (!isPlainJsonObject(docData)) continue;
             docsObj[docId] = docData;
-            totalDocs += 1;
         }
+
+        if (Object.prototype.hasOwnProperty.call(bucket, "data")) {
+            const nestedData = bucket.data;
+            if (Array.isArray(nestedData)) {
+                appendDocsFromArray(docsObj, nestedData);
+            } else if (isNestedCollectionDataMap(nestedData)) {
+                for (const [nestedId, nestedDoc] of Object.entries(nestedData)) {
+                    if (!Object.prototype.hasOwnProperty.call(docsObj, nestedId)) {
+                        docsObj[nestedId] = nestedDoc;
+                    }
+                }
+            } else if (isPlainJsonObject(nestedData) && Object.keys(nestedData).length > 0) {
+                docsObj.data = nestedData;
+            }
+        }
+
+        totalDocs += Object.keys(docsObj).length;
         collections[colName] = docsObj;
     }
 
