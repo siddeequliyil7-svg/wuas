@@ -916,8 +916,15 @@ async function runGetBookChapters(bookId, options = {}) {
                 const canonicalBookName = bookDoc.bookName || bookDoc.title || "";
                 if (found && !isInvalidBookReference) {
                     seenIds.add(found.id);
+                    const refObj = (typeof ch === "object" && ch) ? ch : null;
+                    const mergedAudioUrl = String(found.audioUrl || refObj?.audioUrl || "").trim();
+                    const mergedAudioLocked = found.audioLocked !== undefined
+                        ? Boolean(found.audioLocked === true)
+                        : Boolean(refObj?.audioLocked === true);
                     chapters.push({
                         ...found,
+                        ...(mergedAudioUrl ? { audioUrl: mergedAudioUrl } : { audioUrl: "" }),
+                        audioLocked: mergedAudioLocked,
                         bookId: found.bookId || bookDoc.id || "",
                         parentBookId: found.parentBookId || bookDoc.id || "",
                         ...(found.bookSlug || canonicalBookSlug ? { bookSlug: found.bookSlug || canonicalBookSlug } : {}),

@@ -619,7 +619,12 @@ async function syncBookChapterReferences(book, chapterEntries) {
         const cleanId = extractChapterRefId(ch);
         if (!cleanId || seenIds.has(cleanId)) continue;
         seenIds.add(cleanId);
-        if (ch && typeof ch === "object" && (String(ch.title || "").trim() || String(ch.content || "").trim())) {
+        if (ch && typeof ch === "object" && (
+            String(ch.title || "").trim() ||
+            String(ch.content || "").trim() ||
+            String(ch.audioUrl || "").trim() ||
+            ch.audioLocked === true
+        )) {
             cleanEntries.push({ ...ch, id: cleanId });
         } else {
             cleanEntries.push(cleanId);
@@ -1594,12 +1599,12 @@ function initArticleForm() {
         pathPrefix: "audio/articles"
     });
     initAdminAudioControl({
-        fileInputId: "book-audio-file",
-        urlInputId: "book-audio-url",
-        clearBtnId: "book-audio-clear-btn",
-        statusId: "book-audio-status",
-        previewId: "book-audio-preview",
-        pathPrefix: "audio/books"
+        fileInputId: "bm-art-audio-file",
+        urlInputId: "bm-art-audio-url",
+        clearBtnId: "bm-art-audio-clear-btn",
+        statusId: "bm-art-audio-status",
+        previewId: "bm-art-audio-preview",
+        pathPrefix: "audio/chapters"
     });
 }
 
@@ -1677,7 +1682,7 @@ function initAdminAudioControl({ fileInputId, urlInputId, clearBtnId, statusId, 
             }
         } catch (err) {
             console.warn("[AdminAudio] Upload failed:", err);
-            setStatus(err?.message || "Audio upload failed. Tip: use 64–96 kbps mono MP3/AAC (max 4 MB).", "error");
+            setStatus(err?.message || "Audio upload failed. Tip: use 64–96 kbps mono MP3/AAC (max 20 MB).", "error");
         } finally {
             fileInput.value = "";
         }
@@ -3298,11 +3303,6 @@ async function handleSaveBookStep1(e) {
         const isPremium = bookTypeValue === "premium" || (isPremiumToggle ? isPremiumToggle.checked : false);
         const priceVal = parseFloat(document.getElementById("book-meta-price")?.value) || 0;
         const apkUrlVal = (document.getElementById("book-meta-apk-url")?.value || "").trim();
-        const rawBookAudioInput = (document.getElementById("book-audio-url")?.value || "").trim();
-        const bookAudioUrlVal = sanitizeAudioUrl(rawBookAudioInput);
-        if (rawBookAudioInput && !bookAudioUrlVal) {
-            throw new Error("Book voice audio URL must be a valid HTTPS link.");
-        }
         const orderRaw = (document.getElementById("book-meta-order")?.value || "").trim();
         const parsedOrder = orderRaw !== "" && Number.isFinite(Number(orderRaw)) ? Math.max(1, Math.round(Number(orderRaw))) : null;
         const resolvedOrder = parsedOrder !== null
@@ -3335,7 +3335,6 @@ async function handleSaveBookStep1(e) {
             isPremium,
             price: isPremium ? (priceVal || 49) : 0,
             apkUrl: apkUrlVal,
-            audioUrl: bookAudioUrlVal,
             placement: "AUTO",
             priority: resolvedOrder,
             order: resolvedOrder,
@@ -3376,7 +3375,6 @@ async function handleSaveBookStep1(e) {
             isPremium: isPremium,
             price: isPremium ? (priceVal || 49) : 0,
             apkUrl: apkUrlVal,
-            audioUrl: bookAudioUrlVal,
             placement: "AUTO",
             priority: resolvedOrder,
             order: resolvedOrder,
@@ -3419,7 +3417,6 @@ async function handleSaveBookStep1(e) {
             description: intro,
             introduction: intro,
             excerpt: intro,
-            audioUrl: bookAudioUrlVal,
             ...bookImageFields,
             date: dateVal,
             visible: existing?.visible !== false,
@@ -3711,16 +3708,6 @@ function resetBookManagerForm() {
     if (orderInput) orderInput.value = "";
     const apkUrlInput = document.getElementById("book-meta-apk-url");
     if (apkUrlInput) apkUrlInput.value = "";
-    const bookAudioUrlInput = document.getElementById("book-audio-url");
-    if (bookAudioUrlInput) bookAudioUrlInput.value = "";
-    const bookAudioFileInput = document.getElementById("book-audio-file");
-    if (bookAudioFileInput) bookAudioFileInput.value = "";
-    const bookAudioStatusEl = document.getElementById("book-audio-status");
-    if (bookAudioStatusEl) {
-        bookAudioStatusEl.textContent = "";
-        bookAudioStatusEl.classList.add("hidden");
-    }
-    syncAdminAudioPreview("book-audio-url", "book-audio-clear-btn", "book-audio-preview", "");
     const bookSlugInput = document.getElementById("book-meta-slug");
     if (bookSlugInput) {
         bookSlugInput.value = "";
@@ -3811,11 +3798,6 @@ function selectActiveBook(bookName, bookId = "") {
     }
     const apkUrlInput = document.getElementById("book-meta-apk-url");
     if (apkUrlInput) apkUrlInput.value = bookCover?.apkUrl || "";
-    const bookAudioUrlInput = document.getElementById("book-audio-url");
-    if (bookAudioUrlInput) {
-        bookAudioUrlInput.value = bookCover?.audioUrl || "";
-        syncAdminAudioPreview("book-audio-url", "book-audio-clear-btn", "book-audio-preview", bookCover?.audioUrl || "");
-    }
 
     const rawActiveCoverUrl = bookCover ? getArticleImageUrl(bookCover, "") : "";
     const activeCoverUrl = isPlaceholderImageUrl(rawActiveCoverUrl) ? "" : rawActiveCoverUrl;
@@ -4059,6 +4041,18 @@ function initChapterWriter() {
             chapterSlugInput.value = "";
             delete chapterSlugInput.dataset.touched;
         }
+        const chAudioUrlInput = document.getElementById("bm-art-audio-url");
+        if (chAudioUrlInput) chAudioUrlInput.value = "";
+        const chAudioFileInput = document.getElementById("bm-art-audio-file");
+        if (chAudioFileInput) chAudioFileInput.value = "";
+        const chAudioStatusEl = document.getElementById("bm-art-audio-status");
+        if (chAudioStatusEl) {
+            chAudioStatusEl.textContent = "";
+            chAudioStatusEl.classList.add("hidden");
+        }
+        const chAudioLockedInput = document.getElementById("bm-art-audio-locked");
+        if (chAudioLockedInput) chAudioLockedInput.checked = false;
+        syncAdminAudioPreview("bm-art-audio-url", "bm-art-audio-clear-btn", "bm-art-audio-preview", "");
     }
 
     function startEditChapter(id) {
@@ -4111,6 +4105,17 @@ function initChapterWriter() {
             const labels = { small: "Small (ചെറുത്)", medium: "Medium (സാധാരണ)", large: "Large (വലുത്)", xlarge: "Extra Large (കൂടുതൽ)" };
             fSizeLabel.textContent = labels[fSize] || fSize;
         }
+
+        const chAudioUrlInput = document.getElementById("bm-art-audio-url");
+        if (chAudioUrlInput) chAudioUrlInput.value = art.audioUrl || "";
+        const chAudioStatusEl = document.getElementById("bm-art-audio-status");
+        if (chAudioStatusEl) {
+            chAudioStatusEl.textContent = "";
+            chAudioStatusEl.classList.add("hidden");
+        }
+        const chAudioLockedInput = document.getElementById("bm-art-audio-locked");
+        if (chAudioLockedInput) chAudioLockedInput.checked = Boolean(art.audioLocked === true);
+        syncAdminAudioPreview("bm-art-audio-url", "bm-art-audio-clear-btn", "bm-art-audio-preview", art.audioUrl || "");
 
         bmSelectedChapterFile = null;
         bmChapterImageChanged = false;
@@ -4287,6 +4292,13 @@ function initChapterWriter() {
             const authorId = window.currentUser?.uid || localStorage.getItem("nuqtha_admin_uid") || targetBookDoc?.authorId || "admin";
             const bookTag = document.getElementById("book-meta-tag")?.value?.trim() || targetBookDoc.category || "Chapter";
 
+            const rawChapterAudioInput = (document.getElementById("bm-art-audio-url")?.value || "").trim();
+            const chapterAudioUrl = sanitizeAudioUrl(rawChapterAudioInput);
+            if (rawChapterAudioInput && !chapterAudioUrl) {
+                throw new Error("Chapter voice audio URL must be a valid HTTPS link (or safe site-relative path).");
+            }
+            const chapterAudioLocked = Boolean(document.getElementById("bm-art-audio-locked")?.checked);
+
             if (editingChapterId) {
                 // Update existing chapter preserving current order
                 const existingChapter = (activeBookChapters && activeBookChapters.find(c => c.id === editingChapterId)) ||
@@ -4311,6 +4323,8 @@ function initChapterWriter() {
                     order: chapterOrder,
                     priority: chapterOrder,
                     content: uploadedChapterContent,
+                    audioUrl: chapterAudioUrl,
+                    audioLocked: chapterAudioLocked,
                     ...chapterImageFields,
                     bookId: activeBookId,
                     parentBookId: activeBookId,
@@ -4325,7 +4339,10 @@ function initChapterWriter() {
                 };
 
                 const sanitized = validateAndSanitizeArticleForSave(raw);
-                Object.assign(sanitized, chapterImageFields);
+                Object.assign(sanitized, chapterImageFields, {
+                    audioUrl: chapterAudioUrl,
+                    audioLocked: chapterAudioLocked
+                });
                 await updateDoc(doc(db, "articles", editingChapterId), {
                     ...sanitized,
                     publishedAt: serverTimestamp(),
@@ -4346,6 +4363,50 @@ function initChapterWriter() {
                 const cIndex = currentArticlesList.findIndex(a => a.id === editingChapterId);
                 if (cIndex !== -1) currentArticlesList[cIndex] = updatedArt;
                 else currentArticlesList.unshift(updatedArt);
+
+                // Sync chapter's audioUrl & audioLocked into books/articles `chapters` array
+                const existingChapters = Array.isArray(targetBookDoc.chapters) ? [...targetBookDoc.chapters] : [];
+                let updatedChapterRef = false;
+                const nextBookChapters = existingChapters.map(entry => {
+                    const entryId = extractChapterRefId(entry);
+                    if (entryId !== editingChapterId) return entry;
+                    updatedChapterRef = true;
+                    const baseObj = (entry && typeof entry === "object") ? { ...entry } : { id: entryId };
+                    return {
+                        ...baseObj,
+                        id: editingChapterId,
+                        title,
+                        slug: chapterSlug,
+                        order: chapterOrder,
+                        priority: chapterOrder,
+                        status: "published",
+                        type: "CHAPTER",
+                        isChapter: true,
+                        audioUrl: chapterAudioUrl,
+                        audioLocked: chapterAudioLocked
+                    };
+                });
+                if (!updatedChapterRef) {
+                    nextBookChapters.push({
+                        id: editingChapterId,
+                        title,
+                        slug: chapterSlug,
+                        order: chapterOrder,
+                        priority: chapterOrder,
+                        status: "published",
+                        type: "CHAPTER",
+                        isChapter: true,
+                        audioUrl: chapterAudioUrl,
+                        audioLocked: chapterAudioLocked
+                    });
+                }
+                targetBookDoc.chapters = nextBookChapters;
+                await syncBookChapterReferences(targetBookDoc, nextBookChapters);
+                const bIdxUp = currentArticlesList.findIndex(a => a.id === targetBookDoc.id);
+                if (bIdxUp !== -1) currentArticlesList[bIdxUp].chapters = nextBookChapters;
+                if (activeBookCoverDoc && activeBookCoverDoc.id === targetBookDoc.id) {
+                    activeBookCoverDoc.chapters = nextBookChapters;
+                }
 
                 activeBookChapters = filterAndSortChapters(targetBookDoc, currentArticlesList);
                 renderBookChaptersReorderList(activeBookChapters);
@@ -4375,6 +4436,8 @@ function initChapterWriter() {
                     order: nextOrder,
                     priority: nextOrder,
                     content: uploadedChapterContent,
+                    audioUrl: chapterAudioUrl,
+                    audioLocked: chapterAudioLocked,
                     ...chapterImageFields,
                     bookId: activeBookId,
                     parentBookId: activeBookId,
@@ -4389,7 +4452,10 @@ function initChapterWriter() {
                 };
 
                 const sanitized = validateAndSanitizeArticleForSave(raw);
-                Object.assign(sanitized, chapterImageFields);
+                Object.assign(sanitized, chapterImageFields, {
+                    audioUrl: chapterAudioUrl,
+                    audioLocked: chapterAudioLocked
+                });
 
                 const docRef = doc(db, "articles", chapterId);
                 await setDoc(docRef, {
@@ -4408,14 +4474,25 @@ function initChapterWriter() {
                 const newArt = { id: docRef.id, ...sanitized };
                 currentArticlesList.unshift(newArt);
 
-                // Update book document's chapters array in Firestore
+                // Update book document's chapters array in Firestore with per-chapter audio metadata
                 const existingChapters = Array.isArray(targetBookDoc.chapters) ? [...targetBookDoc.chapters] : [];
                 const chIdList = existingChapters.map(c => (typeof c === "string" ? c : (c?.id || c?.chapterId || c?.articleId))).filter(Boolean);
                 if (!chIdList.includes(docRef.id)) {
-                    existingChapters.push(docRef.id);
+                    existingChapters.push({
+                        id: docRef.id,
+                        title,
+                        slug: chapterSlug,
+                        order: nextOrder,
+                        priority: nextOrder,
+                        status: "published",
+                        type: "CHAPTER",
+                        isChapter: true,
+                        audioUrl: chapterAudioUrl,
+                        audioLocked: chapterAudioLocked
+                    });
                     targetBookDoc.chapters = existingChapters;
                     await syncBookChapterReferences(targetBookDoc, existingChapters);
-                    console.log("[ChapterWriter] Appended chapter ID to book doc chapters array:", targetBookDoc.id);
+                    console.log("[ChapterWriter] Appended chapter entry to book doc chapters array:", targetBookDoc.id);
                 }
 
                 const bIdx = currentArticlesList.findIndex(a => a.id === targetBookDoc.id);
@@ -4604,6 +4681,12 @@ function renderBookChaptersReorderList(chapters) {
                     <p class="text-[10px] font-bold text-indigo-700 font-english truncate mt-0.5">
                         👁️ ${chStats.totalViews} • 👤 ${chStats.uniqueViewers} • 🔑 ${chStats.loggedInViews} • 💳 ${chStats.paidViews} / 🆓 ${chStats.freeViews}
                     </p>
+                    ${(art.audioUrl || art.audioLocked === true) ? `
+                        <p class="text-[10px] font-bold font-english truncate mt-0.5 flex items-center gap-2">
+                            ${art.audioUrl ? `<span class="text-emerald-700">🎧 Audio</span>` : ''}
+                            ${art.audioLocked === true ? `<span class="text-amber-700">🔒 Audio Locked</span>` : ''}
+                        </p>
+                    ` : ''}
                 </div>
             </div>
             <div class="flex items-center gap-1.5 flex-shrink-0">
@@ -4866,8 +4949,12 @@ async function saveAndApplyChapterOrder(showToast = true) {
                 if (globalItem) Object.assign(globalItem, art);
 
                 const updateResult = await safeUpdateArticleDocIfExists(art.id, updatePayload);
+                const existingRef = existingRefMap.get(extractChapterRefId(art.id));
+                const resolvedAudioUrl = String(art.audioUrl || existingRef?.audioUrl || "").trim();
+                const resolvedAudioLocked = art.audioLocked !== undefined
+                    ? Boolean(art.audioLocked === true)
+                    : Boolean(existingRef?.audioLocked === true);
                 if (updateResult.notFound) {
-                    const existingRef = existingRefMap.get(extractChapterRefId(art.id));
                     if ((existingRef && typeof existingRef === "object") || (art.title && art.content)) {
                         return {
                             ...(existingRef && typeof existingRef === "object" ? existingRef : {}),
@@ -4880,6 +4967,8 @@ async function saveAndApplyChapterOrder(showToast = true) {
                             ...(parentBookId ? { bookId: parentBookId, parentBookId } : {}),
                             ...(parentBookSlug ? { bookSlug: parentBookSlug } : {}),
                             ...(parentBookName ? { bookName: parentBookName } : {}),
+                            audioUrl: resolvedAudioUrl,
+                            audioLocked: resolvedAudioLocked,
                             order: newPriority,
                             priority: newPriority,
                             status: art.status || existingRef?.status || "published",
@@ -4887,6 +4976,21 @@ async function saveAndApplyChapterOrder(showToast = true) {
                             isChapter: true
                         };
                     }
+                }
+                if (resolvedAudioUrl || resolvedAudioLocked || (existingRef && typeof existingRef === "object")) {
+                    return {
+                        ...(existingRef && typeof existingRef === "object" ? existingRef : {}),
+                        id: art.id,
+                        title: art.title || existingRef?.title || "",
+                        ...(art.slug ? { slug: art.slug } : {}),
+                        order: newPriority,
+                        priority: newPriority,
+                        status: art.status || existingRef?.status || "published",
+                        type: "CHAPTER",
+                        isChapter: true,
+                        audioUrl: resolvedAudioUrl,
+                        audioLocked: resolvedAudioLocked
+                    };
                 }
                 return art.id;
             }));

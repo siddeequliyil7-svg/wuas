@@ -726,6 +726,7 @@ export function validateAndSanitizeArticleForSave(raw, options = {}) {
     const audioUrl = rawAudioCandidate && (/^https:\/\//i.test(rawAudioCandidate) || (rawAudioCandidate.startsWith("/") && !rawAudioCandidate.startsWith("//")))
         ? rawAudioCandidate
         : "";
+    const audioLocked = Boolean(raw.audioLocked === true);
     const mediaUrl = sanitizeUrl(raw.mediaUrl || "", "");
     const externalUrl = sanitizeUrl(raw.externalUrl || "", "");
 
@@ -792,6 +793,7 @@ export function validateAndSanitizeArticleForSave(raw, options = {}) {
         apkUrl,
         ...(videoUrl ? { videoUrl, youtubeUrl: videoUrl } : {}),
         ...(audioUrl ? { audioUrl } : {}),
+        audioLocked,
         ...(mediaUrl ? { mediaUrl } : {}),
         ...(externalUrl ? { externalUrl } : {}),
         date
@@ -947,6 +949,7 @@ export function normalizeArticleDoc(rawDoc, docId = "") {
     const audioUrl = rawAudioCandidate && (/^https:\/\//i.test(rawAudioCandidate) || (rawAudioCandidate.startsWith("/") && !rawAudioCandidate.startsWith("//")))
         ? rawAudioCandidate
         : "";
+    const audioLocked = Boolean(rawDoc.audioLocked === true);
     const mediaUrl = sanitizeUrl(rawDoc.mediaUrl || "", "");
     const externalUrl = sanitizeUrl(rawDoc.externalUrl || "", "");
 
@@ -1002,6 +1005,7 @@ export function normalizeArticleDoc(rawDoc, docId = "") {
         videoUrl,
         youtubeUrl: sanitizeUrl(rawDoc.youtubeUrl || videoUrl, ""),
         audioUrl,
+        audioLocked,
         mediaUrl,
         externalUrl,
         date,

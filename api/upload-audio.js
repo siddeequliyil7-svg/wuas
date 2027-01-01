@@ -1,13 +1,24 @@
 /**
- * WUAS — Authenticated Admin Voice Audio Upload Endpoint (/api/upload-audio)
+ * WUAS — Authenticated Admin Client-Direct Voice Audio Upload Endpoint (/api/upload-audio)
  *
- * Verifies the caller's Firebase ID token and approved admin email, enforces
- * MP3/M4A/AAC MIME + magic-byte validation and a 4 MB serverless limit
- * (under Vercel's 4.5 MB payload cap), and uploads public audio assets to
- * Vercel Blob via @vercel/blob.
+ * Uses @vercel/blob/client `handleUpload` so MP3/M4A/AAC files up to 20 MB upload
+ * directly from the admin browser to Vercel Blob without hitting Vercel's
+ * 4.5 MB serverless body-size limit.
+ *
+ * Security checks on `blob.generate-client-token`:
+ * - Verifies caller's Firebase ID token and approved verified admin email
+ * - Enforces safe `audio/` path prefix, no traversal, and matching audio extension
+ * - Validates declared MIME type (MP3/M4A/AAC), magic header bytes, and 20 MB max size
+ * - Keeps BLOB_READ_WRITE_TOKEN server-side only and issues short-lived scoped tokens
+ *
+ * On `blob.upload-completed`:
+ * - `handleUpload` verifies Vercel's `x-vercel-signature` HMAC
+ * - Server re-checks the uploaded blob's pathname, MIME, size, and magic header bytes
+ *   and deletes the blob if validation fails
  */
 
-import { put } from "@vercel/blob";
+import { del } from "@vercel/blob";
+import { handleUpload } from "@vercel/blob/client";
 import {
     applyApiSecurityHeaders,
     isApprovedServerAdmin,
@@ -16,12 +27,14 @@ import {
     verifyFirebaseIdToken
 } from "../js/server-firebase.js";
 
-export const MAX_BLOB_AUDIO_BYTES = 4 * 1024 * 1024;
+export const MAX_BLOB_AUDIO_BYTES = 20 * 1024 * 1024;
 export const ALLOWED_BLOB_AUDIO_MIMES = new Set([
     "audio/mpeg",
     "audio/mp4",
     "audio/aac"
 ]);
+
+const MAX_AUDIO_LIMIT_ERROR = "Audio file exceeds the 20 MB upload limit. Compress to 64–96 kbps mono MP3/AAC or paste an HTTPS audio URL.";
 
 const MIME_TO_EXTENSION = {
     "audio/mpeg": ".mp3",
@@ -66,7 +79,6 @@ export function detectAudioMimeFromBuffer(buffer) {
         if (M4A_ALLOWED_BRANDS.has(majorBrand)) {
             return "audio/mp4";
         }
-        // Check compatible brands list within ftyp box size
         const boxSize = Math.min(buffer.readUInt32BE(0) || 0, buffer.length, 64);
         for (let offset = 16; offset + 4 <= boxSize; offset += 4) {
             const brand = buffer.subarray(offset, offset + 4).toString("ascii");
@@ -129,7 +141,6 @@ export function sanitizeBlobAudioPath(rawPath = "", contentType = "audio/mpeg") 
     if (!joined.startsWith("audio/")) {
         joined = `audio/${joined}`;
     }
-    // Strip any non-audio trailing extension and force validated audio extension
     if (/\.(?:mp3|m4a|aac)$/i.test(joined)) {
         joined = joined.replace(/\.(?:mp3|m4a|aac)$/i, ext);
     } else {
@@ -138,119 +149,124 @@ export function sanitizeBlobAudioPath(rawPath = "", contentType = "audio/mpeg") 
     return joined;
 }
 
-function getQueryParam(req, name) {
-    if (req?.query && typeof req.query[name] === "string") {
-        return req.query[name];
-    }
-    if (typeof req?.url === "string" && req.url.includes("?")) {
-        try {
-            const parsed = new URL(req.url, "https://wuas-live.vercel.app");
-            return parsed.searchParams.get(name) || "";
-        } catch (_) {}
-    }
-    return "";
+function createHttpError(message, status, code = "blob/audio-upload-failed") {
+    const err = new Error(message);
+    err.status = status;
+    err.code = code;
+    return err;
 }
 
-async function readBinaryBodyWithLimit(req, maxBytes = MAX_BLOB_AUDIO_BYTES) {
-    const tooLargeErr = () => {
-        const err = new Error("Audio file exceeds the 4 MB upload limit. Compress to 64–96 kbps mono MP3/AAC or paste an HTTPS audio URL.");
-        err.status = 413;
-        return err;
-    };
+function parseClientAudioPayload(rawClientPayload) {
+    if (typeof rawClientPayload !== "string" || !rawClientPayload.trim()) {
+        throw createHttpError("Missing audio metadata payload.", 400, "blob/invalid-payload");
+    }
+    if (rawClientPayload.length > 2048) {
+        throw createHttpError("Audio metadata payload is too large.", 400, "blob/invalid-payload");
+    }
+    let parsed;
+    try {
+        parsed = JSON.parse(rawClientPayload);
+    } catch (_) {
+        throw createHttpError("Malformed audio metadata payload.", 400, "blob/invalid-payload");
+    }
+    if (!parsed || typeof parsed !== "object") {
+        throw createHttpError("Invalid audio metadata payload.", 400, "blob/invalid-payload");
+    }
 
-    if (Buffer.isBuffer(req?.body)) {
-        if (req.body.length > maxBytes) throw tooLargeErr();
-        return req.body;
+    const declaredMime = normalizeAudioMimeType(parsed.contentType || "");
+    if (!declaredMime || !ALLOWED_BLOB_AUDIO_MIMES.has(declaredMime)) {
+        throw createHttpError(
+            `Unsupported audio type: ${declaredMime || "unknown"}. Allowed types: MP3, M4A, AAC.`,
+            415,
+            "blob/unsupported-type"
+        );
     }
-    if (req?.body instanceof Uint8Array || req?.body instanceof ArrayBuffer) {
-        const buf = Buffer.from(req.body);
-        if (buf.length > maxBytes) throw tooLargeErr();
-        return buf;
+
+    const size = Number(parsed.size);
+    if (!Number.isFinite(size) || size <= 0) {
+        throw createHttpError("Uploaded audio file is empty or missing size.", 400, "blob/invalid-file");
     }
-    if (typeof req?.body === "string") {
-        const buf = Buffer.from(req.body, "utf8");
-        if (buf.length > maxBytes) throw tooLargeErr();
-        return buf;
+    if (size > MAX_BLOB_AUDIO_BYTES) {
+        throw createHttpError(MAX_AUDIO_LIMIT_ERROR, 413, "blob/payload-too-large");
     }
-    if (req && typeof req[Symbol.asyncIterator] === "function") {
-        const chunks = [];
-        let totalBytes = 0;
-        for await (const chunk of req) {
-            const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
-            totalBytes += buf.length;
-            if (totalBytes > maxBytes) throw tooLargeErr();
-            chunks.push(buf);
-        }
-        return Buffer.concat(chunks);
+
+    const headerBase64 = String(parsed.headerBase64 || "").trim();
+    if (!headerBase64 || headerBase64.length > 512) {
+        throw createHttpError("Missing audio header signature.", 400, "blob/invalid-file");
     }
-    return Buffer.alloc(0);
+
+    let headerBuffer;
+    try {
+        headerBuffer = Buffer.from(headerBase64, "base64");
+    } catch (_) {
+        throw createHttpError("Invalid audio header signature.", 400, "blob/invalid-file");
+    }
+    if (!headerBuffer || headerBuffer.length < 4 || headerBuffer.length > 256) {
+        throw createHttpError("Invalid audio header signature.", 400, "blob/invalid-file");
+    }
+
+    const detectedMime = detectAudioMimeFromBuffer(headerBuffer);
+    if (!detectedMime || !ALLOWED_BLOB_AUDIO_MIMES.has(detectedMime)) {
+        throw createHttpError(
+            "Selected file is not a valid MP3, M4A, or AAC audio file.",
+            415,
+            "blob/unsupported-type"
+        );
+    }
+    if (detectedMime !== declaredMime) {
+        throw createHttpError(
+            "Audio file content does not match its declared file type. Allowed types: MP3, M4A, AAC.",
+            415,
+            "blob/unsupported-type"
+        );
+    }
+
+    return { contentType: detectedMime, size };
 }
 
-async function extractAudioPayload(req, maxBytes = MAX_BLOB_AUDIO_BYTES) {
-    const contentLengthHeader = Number(req?.headers?.["content-length"]);
-    if (Number.isFinite(contentLengthHeader) && contentLengthHeader > maxBytes) {
-        const err = new Error("Audio file exceeds the 4 MB upload limit. Compress to 64–96 kbps mono MP3/AAC or paste an HTTPS audio URL.");
-        err.status = 413;
-        throw err;
+function assertRequestedAudioPathname(pathname, expectedMime) {
+    const raw = String(pathname || "").trim();
+    if (!raw || raw.includes("..") || raw.includes("\\") || /[\x00-\x1f\x7f?#]/.test(raw)) {
+        throw createHttpError("Invalid audio upload path.", 400, "blob/invalid-path");
     }
-
-    const rawContentTypeHeader = String(req?.headers?.["content-type"] || "");
-    const headerContentType = normalizeAudioMimeType(rawContentTypeHeader);
-
-    if (headerContentType === "application/json" || (req?.body && typeof req.body === "object" && !Buffer.isBuffer(req.body) && !(req.body instanceof Uint8Array))) {
-        const body = await parseJsonRequestBody(req);
-        const rawAudio = String(body.dataUrl || body.audio || body.base64 || "").trim();
-        const rawPath = String(body.path || getQueryParam(req, "path") || "").trim();
-        let declaredType = normalizeAudioMimeType(body.contentType || getQueryParam(req, "contentType") || "");
-
-        if (!rawAudio) {
-            const err = new Error("Missing audio payload.");
-            err.status = 400;
-            throw err;
-        }
-
-        let base64Part = rawAudio;
-        const dataUrlMatch = rawAudio.match(/^data:([^;]+);base64,(.+)$/is);
-        if (rawAudio.startsWith("data:")) {
-            if (!dataUrlMatch) {
-                const err = new Error("Malformed audio data URI.");
-                err.status = 400;
-                throw err;
-            }
-            declaredType = normalizeAudioMimeType(dataUrlMatch[1]) || declaredType;
-            base64Part = dataUrlMatch[2];
-        }
-
-        const cleanBase64 = base64Part.replace(/\s+/g, "");
-        if (cleanBase64.length > Math.ceil((maxBytes * 4) / 3) + 16) {
-            const err = new Error("Audio file exceeds the 4 MB upload limit. Compress to 64–96 kbps mono MP3/AAC or paste an HTTPS audio URL.");
-            err.status = 413;
-            throw err;
-        }
-
-        const buffer = Buffer.from(cleanBase64, "base64");
-        if (buffer.length > maxBytes) {
-            const err = new Error("Audio file exceeds the 4 MB upload limit. Compress to 64–96 kbps mono MP3/AAC or paste an HTTPS audio URL.");
-            err.status = 413;
-            throw err;
-        }
-        return { buffer, declaredType, rawPath };
+    if (!raw.startsWith("audio/") || raw.startsWith("audio//") || raw.includes("//")) {
+        throw createHttpError("Audio uploads must be stored under the audio/ prefix.", 400, "blob/invalid-path");
     }
+    const sanitized = sanitizeBlobAudioPath(raw, expectedMime);
+    if (sanitized !== raw) {
+        const expectedExt = MIME_TO_EXTENSION[expectedMime] || ".mp3";
+        throw createHttpError(
+            `Invalid audio upload path or extension. Use a safe audio/ path ending in ${expectedExt}.`,
+            400,
+            "blob/invalid-path"
+        );
+    }
+    return sanitized;
+}
 
-    const buffer = await readBinaryBodyWithLimit(req, maxBytes);
-    const rawPath = getQueryParam(req, "path");
-    const declaredType =
-        (headerContentType && headerContentType !== "application/octet-stream" ? headerContentType : "") ||
-        normalizeAudioMimeType(getQueryParam(req, "contentType"));
+function isLocalhostRequest(req) {
+    const rawHost = String(req?.headers?.["x-forwarded-host"] || req?.headers?.host || "").trim();
+    if (!rawHost) return false;
+    return /^(?:localhost|127\.0\.0\.1|\[\:\:1\])(?::\d+)?$/i.test(rawHost);
+}
 
-    return { buffer, declaredType, rawPath };
+function isTrustedVercelBlobUrl(rawUrl) {
+    try {
+        const parsed = new URL(String(rawUrl || ""));
+        if (parsed.protocol !== "https:") return false;
+        return parsed.hostname.endsWith(".public.blob.vercel-storage.com");
+    } catch (_) {
+        return false;
+    }
 }
 
 export function createUploadAudioHandler({
     verifyTokenFn = verifyFirebaseIdToken,
     isApprovedAdminFn = isApprovedServerAdmin,
     readEnvFn = readCleanEnv,
-    putFn = put
+    handleUploadFn = handleUpload,
+    delFn = del,
+    fetchFn = fetch
 } = {}) {
     return async function handler(req, res) {
         applyApiSecurityHeaders(res, "POST, OPTIONS");
@@ -267,11 +283,20 @@ export function createUploadAudioHandler({
         }
 
         try {
-            const authUser = await verifyTokenFn(req);
-            if (!isApprovedAdminFn(authUser)) {
-                return res.status(403).json({
-                    error: "Forbidden: Approved verified admin account is required for audio uploads."
-                });
+            const body = await parseJsonRequestBody(req);
+            const eventType = String(body?.type || "").trim();
+            if (eventType !== "blob.generate-client-token" && eventType !== "blob.upload-completed") {
+                return res.status(400).json({ error: "Invalid Vercel Blob upload event type." });
+            }
+
+            let authUser = null;
+            if (eventType === "blob.generate-client-token") {
+                authUser = await verifyTokenFn(req);
+                if (!isApprovedAdminFn(authUser)) {
+                    return res.status(403).json({
+                        error: "Forbidden: Approved verified admin account is required for audio uploads."
+                    });
+                }
             }
 
             const blobToken = readEnvFn(["BLOB_READ_WRITE_TOKEN"]);
@@ -281,57 +306,74 @@ export function createUploadAudioHandler({
                 });
             }
 
-            const { buffer, declaredType, rawPath } = await extractAudioPayload(req, MAX_BLOB_AUDIO_BYTES);
-            if (!buffer || buffer.length === 0) {
-                return res.status(400).json({ error: "Uploaded audio file is empty." });
-            }
+            const attachUploadCompleted = eventType === "blob.upload-completed" || !isLocalhostRequest(req);
 
-            if (declaredType && !ALLOWED_BLOB_AUDIO_MIMES.has(declaredType)) {
-                return res.status(415).json({
-                    error: `Unsupported audio type: ${declaredType}. Allowed types: MP3, M4A, AAC.`
-                });
-            }
+            const jsonResponse = await handleUploadFn({
+                body,
+                request: req,
+                token: blobToken,
+                onBeforeGenerateToken: async (pathname, clientPayload) => {
+                    const { contentType } = parseClientAudioPayload(clientPayload);
+                    assertRequestedAudioPathname(pathname, contentType);
 
-            const detectedMime = detectAudioMimeFromBuffer(buffer);
-            if (!detectedMime || !ALLOWED_BLOB_AUDIO_MIMES.has(detectedMime)) {
-                return res.status(415).json({
-                    error: "Uploaded file is not a valid MP3, M4A, or AAC audio file."
-                });
-            }
+                    return {
+                        allowedContentTypes: [contentType],
+                        maximumSizeInBytes: MAX_BLOB_AUDIO_BYTES,
+                        addRandomSuffix: true,
+                        cacheControlMaxAge: 31536000,
+                        validUntil: Date.now() + 10 * 60 * 1000,
+                        tokenPayload: JSON.stringify({
+                            expectedMime: contentType,
+                            uploadedBy: String(authUser?.email || authUser?.uid || "").slice(0, 120)
+                        })
+                    };
+                },
+                ...(attachUploadCompleted ? {
+                    onUploadCompleted: async ({ blob, tokenPayload }) => {
+                        const blobUrl = String(blob?.url || "").trim();
+                        const blobPath = String(blob?.pathname || "").trim();
+                        const blobMime = normalizeAudioMimeType(blob?.contentType || "");
+                        let expectedMime = "";
+                        try {
+                            const parsedMeta = tokenPayload ? JSON.parse(tokenPayload) : null;
+                            expectedMime = normalizeAudioMimeType(parsedMeta?.expectedMime || "");
+                        } catch (_) {}
 
-            const finalContentType = detectedMime;
-            const blobPath = sanitizeBlobAudioPath(rawPath, finalContentType);
-            const blobResult = await putFn(blobPath, buffer, {
-                access: "public",
-                contentType: finalContentType,
-                addRandomSuffix: true,
-                cacheControlMaxAge: 31536000,
-                token: blobToken
+                        const invalidPath = !blobPath.startsWith("audio/") || !/\.(?:mp3|m4a|aac)$/i.test(blobPath) || blobPath.includes("..");
+                        const invalidMime = !ALLOWED_BLOB_AUDIO_MIMES.has(blobMime) || (expectedMime && blobMime !== expectedMime);
+                        if (invalidPath || invalidMime) {
+                            if (blobUrl && isTrustedVercelBlobUrl(blobUrl)) {
+                                await delFn(blobUrl, { token: blobToken }).catch(() => {});
+                            }
+                            throw createHttpError("Uploaded blob failed server audio policy checks.", 415, "blob/unsupported-type");
+                        }
+
+                        if (blobUrl && isTrustedVercelBlobUrl(blobUrl) && typeof fetchFn === "function") {
+                            const rangeRes = await fetchFn(blobUrl, {
+                                method: "GET",
+                                headers: { Range: "bytes=0-63" }
+                            });
+                            if (rangeRes && rangeRes.ok) {
+                                const contentRange = String(rangeRes.headers?.get?.("content-range") || "");
+                                const totalMatch = contentRange.match(/\/(\d+)$/);
+                                const totalSize = totalMatch ? Number(totalMatch[1]) : Number(rangeRes.headers?.get?.("content-length") || 0);
+                                if (Number.isFinite(totalSize) && totalSize > MAX_BLOB_AUDIO_BYTES) {
+                                    await delFn(blobUrl, { token: blobToken }).catch(() => {});
+                                    throw createHttpError(MAX_AUDIO_LIMIT_ERROR, 413, "blob/payload-too-large");
+                                }
+                                const headBuf = Buffer.from(await rangeRes.arrayBuffer());
+                                const detectedMime = detectAudioMimeFromBuffer(headBuf.subarray(0, 64));
+                                if (!detectedMime || !ALLOWED_BLOB_AUDIO_MIMES.has(detectedMime) || (expectedMime && detectedMime !== expectedMime)) {
+                                    await delFn(blobUrl, { token: blobToken }).catch(() => {});
+                                    throw createHttpError("Uploaded audio failed magic-header verification.", 415, "blob/unsupported-type");
+                                }
+                            }
+                        }
+                    }
+                } : {})
             });
 
-            const publicUrl = String(
-                blobResult?.url ||
-                blobResult?.downloadUrl ||
-                blobResult?.downloadURL ||
-                blobResult?.blob?.url ||
-                blobResult?.blob?.downloadUrl ||
-                blobResult?.data?.url ||
-                blobResult?.data?.downloadUrl ||
-                ""
-            ).trim();
-
-            if (!/^https:\/\//i.test(publicUrl)) {
-                throw new Error("Vercel Blob audio upload did not return a public HTTPS URL.");
-            }
-
-            return res.status(200).json({
-                success: true,
-                url: publicUrl,
-                downloadUrl: String(blobResult?.downloadUrl || blobResult?.downloadURL || publicUrl).trim(),
-                pathname: blobResult?.pathname || blobPath,
-                contentType: finalContentType,
-                size: buffer.length
-            });
+            return res.status(200).json(jsonResponse);
         } catch (err) {
             const status = Number(err?.status || err?.statusCode || err?.status_) || 500;
             const rawMessage = String(err?.message || err?.error || err || "").trim();
