@@ -4409,7 +4409,7 @@ async function renderHomeUpdatesInto(container) {
                             const dateText = formatUpdateDate(item.dateMs);
                             const fallbackSvg = UPDATE_FALLBACK_ICON_SVGS.article;
                             const thumbHtml = item.imageUrl
-                                ? `<div class="wuas-update-thumb wuas-update-thumb--light"><img src="${escapeHtml(item.imageUrl)}" alt="${escapeHtml(item.title)}" loading="lazy" decoding="async" onerror="this.parentElement.classList.add('wuas-update-thumb--fallback');this.remove();"></div>`
+                                ? `<div class="wuas-update-thumb wuas-update-thumb--light"><img src="${escapeHtml(item.imageUrl)}" alt="${escapeHtml(item.title)}" class="wuas-update-thumb-img" width="96" height="72" loading="lazy" decoding="async" onerror="this.parentElement.classList.add('wuas-update-thumb--fallback');this.remove();"></div>`
                                 : `<div class="wuas-update-thumb wuas-update-thumb--light wuas-update-thumb--fallback" aria-hidden="true">${fallbackSvg}</div>`;
                             const innerHtml = `
                                 <div class="wuas-update-body">

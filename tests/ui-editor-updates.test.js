@@ -95,7 +95,7 @@ test("7. Book & chapter transcription credit field exists in Admin and renders o
     assert.match(bookDataJs, /transcription:\s*typeof book\.transcription/);
     assert.match(bookDataJs, /transcription:\s*typeof chapter\.transcription/);
     assert.match(articleHtml, /class="book-v2-transcription/);
-    assert.match(articleHtml, /കേട്ടെഴുത്ത് \(Transcription\):/);
+    assert.match(articleHtml, /കേട്ടെഴുത്ത്:/);
     assert.match(appJs, /കേട്ടെഴുത്ത്: \$\{escapeHtml\(book\.transcription\)\}/);
 });
 

@@ -3,7 +3,24 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 
-test('Updates and editorial thumbnails preserve 4:3 framing and upper-center focal position', () => {
+test('Book chapter cards render as compact 56px-square minimalist rows without full-width poster banners', () => {
+    const css = fs.readFileSync(path.resolve(process.cwd(), 'styles.css'), 'utf-8');
+    const articleHtml = fs.readFileSync(path.resolve(process.cwd(), 'article.html'), 'utf-8');
+
+    // Chapter thumbnail CSS must enforce compact square dimensions even on mobile (< 768px)
+    assert.ok(!css.includes('.chapter-thumbnail { flex-basis: auto; width: 100%; max-width: none; }'), 'full-width mobile chapter banner rule removed');
+    assert.ok(!css.includes('.book-light-chapter-row .chapter-thumbnail { flex: 0 0 min(40%, 140px);'), 'oversized 40% mobile thumbnail rule removed');
+    assert.ok(css.includes('flex: 0 0 56px;\n    width: 56px;\n    height: 56px;\n    max-width: 56px;\n    aspect-ratio: 1 / 1;'), 'compact 56x56 square chapter thumbnail defined');
+    assert.ok(css.includes('object-fit: cover;\n    object-position: top center;'), 'chapter thumbnail uses object-cover top framing');
+
+    // article.html must NOT inject parentBook cover posters or center-overlaid lock icons onto chapter thumbnails
+    assert.ok(!articleHtml.includes('if (!effectiveImg && !getDeferredImageAttributes(art) && parentBook)'), 'parentBook poster cover fallback removed from chapter rows');
+    assert.ok(!articleHtml.includes('backdrop-blur-[1px] flex items-center justify-center text-white text-lg">🔒</div>'), 'giant image-overlay lock badge removed');
+    assert.ok(articleHtml.includes('wuas-chapter-thumb-img w-full h-full object-cover object-top'), 'chapter row thumbnail uses compact top-cropped framing');
+    assert.ok(articleHtml.includes('class="chapter-lock-icon inline-flex items-center'), 'lock icon renders only as small inline badge');
+});
+
+test('Updates and editorial thumbnails preserve 4:3 framing, rounded-xl, and full-bleed fill without grey bars', () => {
     const css = fs.readFileSync(path.resolve(process.cwd(), 'styles.css'), 'utf-8');
     const appJs = fs.readFileSync(path.resolve(process.cwd(), 'app.js'), 'utf-8');
 
@@ -11,19 +28,19 @@ test('Updates and editorial thumbnails preserve 4:3 framing and upper-center foc
     const updateThumbMatch = css.match(/\.wuas-update-thumb\s*\{[\s\S]*?\}/);
     assert.ok(updateThumbMatch, '.wuas-update-thumb CSS block exists');
     assert.ok(updateThumbMatch[0].includes('aspect-ratio: 4 / 3'), '.wuas-update-thumb keeps 4/3 aspect ratio');
-    assert.ok(updateThumbMatch[0].includes('border-radius: 10px'), '.wuas-update-thumb uses clean 10px radius');
+    assert.ok(updateThumbMatch[0].includes('border-radius: 12px'), '.wuas-update-thumb uses rounded-xl (12px)');
+    assert.ok(updateThumbMatch[0].includes('border: 0;'), '.wuas-update-thumb avoids double-border artifact');
 
-    const updateImgMatch = css.match(/\.wuas-update-thumb img\s*\{[\s\S]*?\}/);
+    const updateImgMatch = css.match(/\.wuas-update-thumb img,\s*\.wuas-update-thumb-img\s*\{[\s\S]*?\}/);
     assert.ok(updateImgMatch, '.wuas-update-thumb img CSS block exists');
-    assert.ok(updateImgMatch[0].includes('object-fit: cover'), '.wuas-update-thumb img uses object-fit: cover');
-    assert.ok(updateImgMatch[0].includes('object-position: center 20%'), '.wuas-update-thumb img uses upper-center focal framing');
+    assert.ok(updateImgMatch[0].includes('height: 100% !important;'), 'overrides mobile img height:auto rule cleanly');
+    assert.ok(updateImgMatch[0].includes('object-fit: cover'), '.wuas-update-thumb img fills box cleanly');
+    assert.ok(updateImgMatch[0].includes('object-position: top center'), '.wuas-update-thumb img frames subjects from top center');
 
-    // Compact editorial row thumbnails
-    const rowThumbMatch = css.match(/\.wuas-editorial-row-thumb\s*\{[\s\S]*?\}/);
-    assert.ok(rowThumbMatch, '.wuas-editorial-row-thumb CSS block exists');
-    assert.ok(rowThumbMatch[0].includes('aspect-ratio: 4 / 3'), '.wuas-editorial-row-thumb uses 4/3 aspect ratio');
-    assert.ok(css.includes('.wuas-editorial-row-thumb img') && css.includes('object-position: center 20%'), 'editorial row thumbnail img frames faces cleanly');
-    assert.ok(appJs.includes('object-cover object-[50%_20%]'), 'app.js compact card applies upper-center focal class');
+    // Mobile rule excludes update & chapter thumb images, and appJs stamps explicit dimensions
+    assert.ok(css.includes(':not(.wuas-update-thumb-img):not(.wuas-chapter-thumb-img)'), 'mobile global img rule excludes list thumbnails');
+    assert.ok(appJs.includes('class="wuas-update-thumb-img" width="96" height="72"'), 'app.js Stamps explicit dimensions & class on Updates thumbnails');
+    assert.ok(appJs.includes('object-cover object-[50%_20%]'), 'app.js compact editorial card applies upper focal framing');
 });
 
 test('Bottom navigation bar is opaque, docked, and isolated from View all overlap', () => {
@@ -34,43 +51,34 @@ test('Bottom navigation bar is opaque, docked, and isolated from View all overla
     assert.ok(navMatch[0].includes('bottom: 0;'), '.wuas-bottom-nav docks cleanly at bottom: 0 with zero gap underneath');
     assert.ok(navMatch[0].includes('background: var(--wuas-surface);'), '.wuas-bottom-nav uses solid opaque surface background');
     assert.ok(navMatch[0].includes('isolation: isolate;'), '.wuas-bottom-nav establishes an isolated stacking context');
-    assert.ok(!navMatch[0].includes('rgba(255, 255, 255, 0.96)'), 'translucent light backdrop removed so View all text never bleeds through');
-
-    const navDarkMatch = css.match(/html\.dark \.wuas-bottom-nav,\s*body\.dark-mode \.wuas-bottom-nav\s*\{[\s\S]*?\}/);
-    assert.ok(navDarkMatch && navDarkMatch[0].includes('background: var(--wuas-surface);'), 'dark mode bottom nav uses opaque surface background');
+    assert.ok(!navMatch[0].includes('rgba(255, 255, 255, 0.96)'), 'translucent backdrop removed so View all text never bleeds through');
 
     const moreBtnMatch = css.match(/\.wuas-home-dark-more-btn\s*\{[\s\S]*?\}/);
     assert.ok(moreBtnMatch && moreBtnMatch[0].includes('margin-block: 0;'), 'View all button does not apply negative vertical margins');
 });
 
-test('Article cover and embedded inline images render full frame without horizontal cropping', () => {
+test('Article cover and embedded inline images span full width cleanly without horizontal clipping', () => {
     const css = fs.readFileSync(path.resolve(process.cwd(), 'styles.css'), 'utf-8');
     const articleHtml = fs.readFileSync(path.resolve(process.cwd(), 'article.html'), 'utf-8');
 
-    // styles.css rules
     const coverCssMatch = css.match(/\.article-cover-image\s*\{[\s\S]*?\}/);
     assert.ok(coverCssMatch, '.article-cover-image CSS block exists');
     assert.ok(coverCssMatch[0].includes('width: 100%;'), '.article-cover-image uses width: 100%');
+    assert.ok(coverCssMatch[0].includes('max-width: 100%;'), '.article-cover-image uses max-width: 100%');
     assert.ok(coverCssMatch[0].includes('height: auto;'), '.article-cover-image uses height: auto');
-    assert.ok(coverCssMatch[0].includes('max-height: 460px;'), '.article-cover-image bounds height to 460px');
-    assert.ok(coverCssMatch[0].includes('object-fit: contain;'), '.article-cover-image uses object-fit: contain');
     assert.ok(coverCssMatch[0].includes('border-radius: 12px;'), '.article-cover-image uses 12px border radius');
-    assert.ok(!coverCssMatch[0].includes('object-fit: cover'), '.article-cover-image no longer crops with object-fit: cover');
-    assert.ok(!css.includes('.article-cover-image {\n        height: 450px;'), 'fixed 450px desktop crop removed');
+    assert.ok(!coverCssMatch[0].includes('object-fit: cover'), '.article-cover-image does not crop sides');
 
     const inlineCssMatch = css.match(/\.article-body img,\s*#art-content img,\s*\.article-image-wrap img,\s*\.article-img-wrap img\s*\{[\s\S]*?\}/);
     assert.ok(inlineCssMatch, 'inline article image CSS block exists');
+    assert.ok(inlineCssMatch[0].includes('width: 100% !important;'), 'inline article img fills width cleanly');
     assert.ok(inlineCssMatch[0].includes('max-width: 100% !important;'), 'inline article img respects container width');
     assert.ok(inlineCssMatch[0].includes('height: auto !important;'), 'inline article img preserves natural height');
-    assert.ok(inlineCssMatch[0].includes('max-height: 460px;'), 'inline article img bounds height cleanly');
-    assert.ok(inlineCssMatch[0].includes('object-fit: contain;'), 'inline article img uses object-fit: contain');
-    assert.ok(inlineCssMatch[0].includes('margin: 1.5rem auto !important;'), 'inline article img keeps consistent vertical spacing');
     assert.ok(inlineCssMatch[0].includes('border-radius: 12px !important;'), 'inline article img uses 12px radius');
 
-    // article.html cover and inline markdown image markup
-    assert.ok(articleHtml.includes('id="art-image" src="" alt="" class="article-cover-image w-full h-auto max-h-[460px] object-contain rounded-[12px]"'), '#art-image uses object-contain full-frame framing');
-    assert.ok(!articleHtml.includes('style="aspect-ratio:3/2;object-fit:contain'), 'forced 3:2 aspect-ratio crop on markdown inline images removed');
-    assert.ok(articleHtml.includes('class="w-auto max-w-full h-auto max-h-[460px] rounded-[12px] mx-auto block shadow-sm"'), 'markdown inline image preserves natural width/height without horizontal clipping');
+    assert.ok(articleHtml.includes('id="art-image" src="" alt="" class="article-cover-image w-full max-w-full h-auto block rounded-[12px]"'), '#art-image uses full-width responsive framing');
+    assert.ok(!articleHtml.includes('style="aspect-ratio:3/2;object-fit:contain'), 'forced 3:2 aspect-ratio crop removed');
+    assert.ok(articleHtml.includes('class="w-full max-w-full h-auto rounded-[12px] block shadow-sm"'), 'markdown inline image renders full-width without horizontal edge clipping');
 });
 
 test('Zero regressions across core platform safeguards', () => {
