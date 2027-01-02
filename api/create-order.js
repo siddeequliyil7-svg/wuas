@@ -62,9 +62,16 @@ async function createRazorpayOrder({ keyId, keySecret, amountPaise, receipt, not
                 code: upstreamCode,
                 reason: upstreamReason,
                 description: upstreamDesc,
+                hasKeyId: Boolean(cleanKeyId),
+                hasKeySecret: Boolean(cleanKeySecret),
+                envHasRazorpayKeyId: Boolean(diagnostics?.envHasRazorpayKeyId),
+                envHasRazorpayKeySecret: Boolean(diagnostics?.envHasRazorpayKeySecret),
+                keyIdMode: diagnostics?.keyIdMode || "unknown",
+                keyIdPrefixType: diagnostics?.keyIdPrefixType || "",
                 keyIdPrefix: cleanKeyId ? cleanKeyId.slice(0, 12) : "",
                 keyIdLength: cleanKeyId.length,
                 keySecretLength: cleanKeySecret.length,
+                hasEnvModeMismatch: Boolean(diagnostics?.hasEnvModeMismatch),
                 matchedKeyIdVar: diagnostics?.matchedKeyIdVar || "",
                 matchedKeySecretVar: diagnostics?.matchedKeySecretVar || ""
             });
@@ -75,7 +82,9 @@ async function createRazorpayOrder({ keyId, keySecret, amountPaise, receipt, not
                     isAuthError: true,
                     code: "RAZORPAY_AUTH_FAILED",
                     upstreamStatus: 401,
+                    upstreamCode,
                     upstreamReason,
+                    upstreamDescription: upstreamDesc,
                     error: "Payment gateway authentication failed on the server. Please try again later or contact support."
                 };
             }
@@ -84,6 +93,9 @@ async function createRazorpayOrder({ keyId, keySecret, amountPaise, receipt, not
                 status: 502,
                 code: upstreamCode || "RAZORPAY_ORDER_FAILED",
                 upstreamStatus: response.status,
+                upstreamCode,
+                upstreamReason,
+                upstreamDescription: upstreamDesc,
                 error: upstreamDesc || "Unable to create payment order with Razorpay."
             };
         }
@@ -134,16 +146,67 @@ function resolveCredentials() {
         }
     }
 
+    diagnostics.hasKeyId = Boolean(keyId);
+    diagnostics.hasKeySecret = Boolean(keySecret);
     diagnostics.keyIdPrefix = keyId ? keyId.slice(0, 12) : "";
+    diagnostics.keyIdPrefixType = /^rzp_live_/i.test(keyId)
+        ? "rzp_live_"
+        : (/^rzp_test_/i.test(keyId) ? "rzp_test_" : (keyId ? "other" : ""));
+    diagnostics.keyIdMode = /^rzp_live_/i.test(keyId)
+        ? "live"
+        : (/^rzp_test_/i.test(keyId) ? "test" : "unknown");
+    diagnostics.keySecretPrefixType = /^rzp_live_/i.test(keySecret)
+        ? "rzp_live_"
+        : (/^rzp_test_/i.test(keySecret) ? "rzp_test_" : "");
     diagnostics.keyIdLength = keyId.length;
     diagnostics.keySecretLength = keySecret.length;
     diagnostics.secretMatchesKeyId = Boolean(keyId && keySecret && keyId === keySecret);
     diagnostics.secretLooksLikeKeyId = Boolean(keySecret && /^rzp_(live|test)_/i.test(keySecret));
+    diagnostics.envHasRazorpayKeyId = Boolean(String(process.env?.RAZORPAY_KEY_ID || "").trim());
+    diagnostics.envHasRazorpayKeySecret = Boolean(String(process.env?.RAZORPAY_KEY_SECRET || "").trim());
+    diagnostics.envHasRazorpayWebhookSecret = Boolean(String(process.env?.RAZORPAY_WEBHOOK_SECRET || "").trim());
     diagnostics.hasValidCredentialPair = Boolean(
-        keyId && keySecret && !diagnostics.secretMatchesKeyId && !diagnostics.secretLooksLikeKeyId
+        keyId && keySecret && !diagnostics.secretMatchesKeyId && !diagnostics.secretLooksLikeKeyId && !diagnostics.hasEnvModeMismatch
     );
 
     return { keyId, keySecret, missing, diagnostics };
+}
+
+/**
+ * Builds a strictly non-secret diagnostic snapshot safe for logs & verified admins.
+ * Never includes keySecret, full keyId, or raw env values.
+ */
+function buildSafeAdminDiagnostic({ keyId, keySecret, missing, diagnostics }) {
+    return {
+        gatewayConfigured: Boolean(keyId && keySecret && diagnostics.hasValidCredentialPair),
+        hasKeyId: Boolean(keyId),
+        hasKeySecret: Boolean(keySecret),
+        hasWebhookSecret: Boolean(diagnostics.hasWebhookSecret),
+        exactEnvPresent: {
+            RAZORPAY_KEY_ID: Boolean(diagnostics.envHasRazorpayKeyId),
+            RAZORPAY_KEY_SECRET: Boolean(diagnostics.envHasRazorpayKeySecret),
+            RAZORPAY_WEBHOOK_SECRET: Boolean(diagnostics.envHasRazorpayWebhookSecret)
+        },
+        expectedVercelEnvVars: [
+            "RAZORPAY_KEY_ID",
+            "RAZORPAY_KEY_SECRET",
+            "RAZORPAY_WEBHOOK_SECRET"
+        ],
+        matchedKeyIdVar: diagnostics.matchedKeyIdVar || "",
+        matchedKeySecretVar: diagnostics.matchedKeySecretVar || "",
+        keyIdMode: diagnostics.keyIdMode || "unknown",
+        keyIdPrefixType: diagnostics.keyIdPrefixType || "",
+        keyIdLength: diagnostics.keyIdLength || 0,
+        keySecretLength: diagnostics.keySecretLength || 0,
+        keySecretPrefixType: diagnostics.keySecretPrefixType || "",
+        secretMatchesKeyId: Boolean(diagnostics.secretMatchesKeyId),
+        secretLooksLikeKeyId: Boolean(diagnostics.secretLooksLikeKeyId),
+        hasEnvModeMismatch: Boolean(diagnostics.hasEnvModeMismatch),
+        missing: Array.isArray(missing) ? missing : [],
+        placeholderVars: Array.isArray(diagnostics.placeholderVars) ? diagnostics.placeholderVars : [],
+        presentEnvNames: Array.isArray(diagnostics.presentRazorpayEnvNames) ? diagnostics.presentRazorpayEnvNames : [],
+        environment: diagnostics.vercelEnv || "unknown"
+    };
 }
 
 /**
@@ -164,13 +227,28 @@ async function resolveAdminCaller(req) {
 }
 
 export default async function handler(req, res) {
-    applyApiSecurityHeaders(res, "POST, OPTIONS");
+    applyApiSecurityHeaders(res, "GET, POST, OPTIONS");
 
     if (req.method === "OPTIONS") {
         if (typeof res.end === "function" && typeof res.status === "function") {
             return res.status(204).end();
         }
         return res.status(204).json({});
+    }
+
+    if (req.method === "GET") {
+        const isAdmin = await resolveAdminCaller(req);
+        if (!isAdmin) {
+            return res.status(403).json({
+                error: "Admin authentication required for Razorpay diagnostics.",
+                code: "ADMIN_REQUIRED"
+            });
+        }
+        const resolved = resolveCredentials();
+        return res.status(200).json({
+            ok: true,
+            diagnostics: buildSafeAdminDiagnostic(resolved)
+        });
     }
 
     if (req.method !== "POST") {
@@ -322,28 +400,38 @@ export default async function handler(req, res) {
         if (!rzpResult.ok) {
             if (rzpResult.isAuthError) {
                 const isAdmin = await resolveAdminCaller(req);
+                const upstreamMsg = rzpResult.upstreamDescription || rzpResult.upstreamReason || "Authentication failed";
                 return res.status(rzpResult.status || 502).json({
                     error: isAdmin
-                        ? `Razorpay rejected server credentials (HTTP 401) for Key ID ${diagnostics.keyIdPrefix}.... Check paired Key ID and Key Secret.`
+                        ? `Razorpay rejected server credentials (HTTP 401 — ${upstreamMsg}) for Key ID ${diagnostics.keyIdPrefixType || "unknown"} (len ${diagnostics.keyIdLength}) / Secret (len ${diagnostics.keySecretLength}). Check paired RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET in Vercel.`
                         : rzpResult.error,
                     code: rzpResult.code || "RAZORPAY_AUTH_FAILED",
                     diagnostics: {
                         upstreamStatus: 401,
                         ...(isAdmin
                             ? {
-                                  keyIdPrefix: diagnostics.keyIdPrefix,
-                                  keyIdLength: diagnostics.keyIdLength,
-                                  keySecretLength: diagnostics.keySecretLength
+                                  ...buildSafeAdminDiagnostic({ keyId, keySecret, missing, diagnostics }),
+                                  upstreamCode: rzpResult.upstreamCode || "",
+                                  upstreamReason: rzpResult.upstreamReason || "",
+                                  upstreamDescription: rzpResult.upstreamDescription || ""
                               }
                             : {})
                     }
                 });
             }
+            const isAdmin = await resolveAdminCaller(req);
             return res.status(rzpResult.status || 502).json({
                 error: rzpResult.error || "Unable to create payment order with Razorpay.",
                 code: rzpResult.code || "RAZORPAY_ORDER_FAILED",
                 diagnostics: {
-                    upstreamStatus: rzpResult.upstreamStatus || rzpResult.status || 502
+                    upstreamStatus: rzpResult.upstreamStatus || rzpResult.status || 502,
+                    ...(isAdmin
+                        ? {
+                              upstreamCode: rzpResult.upstreamCode || "",
+                              upstreamReason: rzpResult.upstreamReason || "",
+                              upstreamDescription: rzpResult.upstreamDescription || ""
+                          }
+                        : {})
                 }
             });
         }

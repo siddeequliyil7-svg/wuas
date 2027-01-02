@@ -229,6 +229,23 @@ export function getRazorpayServerConfig() {
     const keyIdMode = /^rzp_live_/i.test(keyId)
         ? "live"
         : (isTestKeyId ? "test" : "unknown");
+    const keyIdPrefixType = /^rzp_live_/i.test(keyId)
+        ? "rzp_live_"
+        : (isTestKeyId ? "rzp_test_" : (keyId ? "other" : ""));
+    const keySecretPrefixType = /^rzp_live_/i.test(keySecret)
+        ? "rzp_live_"
+        : (/^rzp_test_/i.test(keySecret) ? "rzp_test_" : "");
+    const matchedSecretUpper = String(keySecretInfo.matchedName || "").toUpperCase();
+    const matchedIdUpper = String(keyIdInfo.matchedName || "").toUpperCase();
+    const hasEnvModeMismatch = Boolean(
+        (keyIdMode === "live" && matchedSecretUpper.includes("_TEST_")) ||
+        (keyIdMode === "test" && matchedSecretUpper.includes("_LIVE_")) ||
+        (matchedIdUpper.includes("_LIVE_") && matchedSecretUpper.includes("_TEST_")) ||
+        (matchedIdUpper.includes("_TEST_") && matchedSecretUpper.includes("_LIVE_"))
+    );
+    const envHasRazorpayKeyId = Boolean(String(process.env?.RAZORPAY_KEY_ID || "").trim());
+    const envHasRazorpayKeySecret = Boolean(String(process.env?.RAZORPAY_KEY_SECRET || "").trim());
+    const envHasRazorpayWebhookSecret = Boolean(String(process.env?.RAZORPAY_WEBHOOK_SECRET || "").trim());
 
     return {
         keyId,
@@ -242,16 +259,22 @@ export function getRazorpayServerConfig() {
             hasKeyId: Boolean(keyId),
             hasKeySecret: Boolean(keySecret),
             hasWebhookSecret: Boolean(webhookSecret),
+            envHasRazorpayKeyId,
+            envHasRazorpayKeySecret,
+            envHasRazorpayWebhookSecret,
             matchedKeyIdVar: keyIdInfo.matchedName || "",
             matchedKeySecretVar: keySecretInfo.matchedName || "",
             matchedWebhookVar: webhookInfo.matchedName || (keySecret ? keySecretInfo.matchedName : ""),
             keyIdPrefix: keyId ? keyId.slice(0, 12) : "",
+            keyIdPrefixType,
+            keySecretPrefixType,
             keyIdLength: keyId.length,
             keySecretLength: keySecret.length,
             keyIdMode,
+            hasEnvModeMismatch,
             secretMatchesKeyId,
             secretLooksLikeKeyId,
-            hasValidCredentialPair: Boolean(keyId && keySecret && !secretMatchesKeyId && !secretLooksLikeKeyId),
+            hasValidCredentialPair: Boolean(keyId && keySecret && !secretMatchesKeyId && !secretLooksLikeKeyId && !hasEnvModeMismatch),
             presentRazorpayEnvNames,
             placeholderVars,
             vercelEnv: String(process.env?.VERCEL_ENV || process.env?.NODE_ENV || "")

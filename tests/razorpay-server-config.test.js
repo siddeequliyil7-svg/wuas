@@ -628,7 +628,63 @@ async function runTests() {
                 assert.equal(admin401Res.statusCode, 502);
                 assert.equal(admin401Res.body.code, "RAZORPAY_AUTH_FAILED");
                 assert.match(admin401Res.body.error, /HTTP 401/);
+                assert.match(admin401Res.body.error, /Authentication failed/);
+                assert.equal(admin401Res.body.diagnostics.upstreamStatus, 401);
+                assert.equal(admin401Res.body.diagnostics.upstreamCode, "BAD_REQUEST_ERROR");
+                assert.equal(admin401Res.body.diagnostics.upstreamReason, "authentication_failed");
+                assert.equal(admin401Res.body.diagnostics.upstreamDescription, "Authentication failed");
+                assert.equal(admin401Res.body.diagnostics.keyIdPrefixType, "rzp_live_");
+                assert.equal(admin401Res.body.diagnostics.keyIdLength, 22);
+                assert.equal(admin401Res.body.diagnostics.keySecretLength, 31);
+                assert.deepEqual(admin401Res.body.diagnostics.exactEnvPresent, {
+                    RAZORPAY_KEY_ID: true,
+                    RAZORPAY_KEY_SECRET: true,
+                    RAZORPAY_WEBHOOK_SECRET: false
+                });
                 assert.ok(!JSON.stringify(admin401Res.body).includes("wrong_secret_value_never_logged"));
+                assert.ok(!JSON.stringify(admin401Res.body).includes("rzp_live_realKeyPrefix"));
+
+                // Admin-only GET diagnostic route: blocks unauthenticated/non-admin, returns safe non-secret snapshot to verified admin
+                const unauthGetRes = createMockRes();
+                await createOrderHandler({ method: "GET", headers: {} }, unauthGetRes);
+                assert.equal(unauthGetRes.statusCode, 403);
+                assert.ok(!/RAZORPAY_KEY|rzp_live_/i.test(JSON.stringify(unauthGetRes.body)));
+
+                const readerGetRes = createMockRes();
+                await createOrderHandler(
+                    { method: "GET", headers: { authorization: "Bearer reader_token" } },
+                    readerGetRes
+                );
+                assert.equal(readerGetRes.statusCode, 403);
+
+                const adminGetRes = createMockRes();
+                await createOrderHandler(
+                    { method: "GET", headers: { authorization: "Bearer verified_admin_token" } },
+                    adminGetRes
+                );
+                assert.equal(adminGetRes.statusCode, 200);
+                assert.equal(adminGetRes.body.ok, true);
+                assert.equal(adminGetRes.body.diagnostics.hasKeyId, true);
+                assert.equal(adminGetRes.body.diagnostics.hasKeySecret, true);
+                assert.equal(adminGetRes.body.diagnostics.keyIdPrefixType, "rzp_live_");
+                assert.equal(adminGetRes.body.diagnostics.keyIdMode, "live");
+                assert.equal(adminGetRes.body.diagnostics.keyIdLength, 22);
+                assert.equal(adminGetRes.body.diagnostics.keySecretLength, 31);
+                assert.deepEqual(adminGetRes.body.diagnostics.expectedVercelEnvVars, [
+                    "RAZORPAY_KEY_ID",
+                    "RAZORPAY_KEY_SECRET",
+                    "RAZORPAY_WEBHOOK_SECRET"
+                ]);
+                assert.ok(!JSON.stringify(adminGetRes.body).includes("wrong_secret_value_never_logged"));
+                assert.ok(!JSON.stringify(adminGetRes.body).includes("rzp_live_realKeyPrefix"));
+
+                // Flag live/test env variable mismatch cleanly
+                clearRazorpayEnv();
+                process.env.RAZORPAY_KEY_ID = "rzp_live_mismatchCheck";
+                process.env.RAZORPAY_TEST_KEY_SECRET = "test_secret_mismatch";
+                const mismatchCfg = getRazorpayServerConfig();
+                assert.equal(mismatchCfg.diagnostics.hasEnvModeMismatch, true);
+                assert.equal(mismatchCfg.diagnostics.hasValidCredentialPair, false);
 
                 assert.ok(rzp401Logs.length >= 1);
                 assert.match(rzp401Logs[0], /"status":401/);
