@@ -1,6 +1,6 @@
 import crypto from "node:crypto";
 import { parsePhoneNumberFromString } from "libphonenumber-js";
-import { customToken, service } from "../server/firebase.js";
+import { customToken, emailOtpService, service } from "../server/firebase.js";
 
 const NO_STORE_HEADERS = { "Cache-Control": "no-store" };
 
@@ -20,6 +20,10 @@ function parseRequestUrl(req) {
   return new URL(req.url, "https://nuqtha.vercel.app");
 }
 
+function resolveClientIp(req) {
+  return req.headers.get("x-real-ip") ?? req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ?? "unknown";
+}
+
 function resolveAction(req, url) {
   const queryAction = (url.searchParams.get("action") || "").trim().toLowerCase();
   if (queryAction) return queryAction;
@@ -37,6 +41,7 @@ function resolveAction(req, url) {
 
 export function createWhatsAppHandler({
   getService = service,
+  getEmailOtpService = emailOtpService,
   createCustomToken = customToken,
   parsePhone = parsePhoneNumberFromString
 } = {}) {
@@ -63,33 +68,12 @@ export function createWhatsAppHandler({
 
   async function handlePost(req) {
     const url = parseRequestUrl(req);
-    const action = resolveAction(req, url);
+    let action = resolveAction(req, url);
 
     if (action === "webhook") {
       const rawBody = Buffer.from(await req.arrayBuffer());
       const r = await getService().webhook(rawBody, req.headers.get("x-hub-signature-256"));
       return new Response(null, { status: r.http });
-    }
-
-    if (action === "start") {
-      const b = await req.json().catch(() => null);
-      const phone = parsePhone(String(b?.phone ?? ""), b?.country);
-      if (!phone?.isValid()) {
-        return Response.json({ error: "invalid_phone" }, { status: 400, headers: { ...NO_STORE_HEADERS } });
-      }
-      const sessionId = crypto.randomBytes(32).toString("hex");
-      const { http, ...data } = await getService().start({
-        email: b?.email,
-        name: b?.name,
-        phoneE164: phone.number,
-        ip: req.headers.get("x-real-ip") ?? req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ?? "unknown",
-        sessionId
-      });
-      const headers = { ...NO_STORE_HEADERS };
-      if (http === 200) {
-        headers["Set-Cookie"] = `wa_sid=${sessionId}; HttpOnly; Secure; SameSite=None; Partitioned; Path=/api/whatsapp; Max-Age=600`;
-      }
-      return Response.json(data, { status: http, headers });
     }
 
     if (action === "complete") {
@@ -105,6 +89,53 @@ export function createWhatsAppHandler({
         headers["Set-Cookie"] = "wa_sid=; HttpOnly; Secure; SameSite=None; Partitioned; Path=/api/whatsapp; Max-Age=0";
       }
       return Response.json(data, { status: http, headers });
+    }
+
+    const b = await req.json().catch(() => null);
+    if (!action) {
+      action = String(b?.action ?? "").trim().toLowerCase();
+    }
+
+    if (action === "start") {
+      const phone = parsePhone(String(b?.phone ?? ""), b?.country);
+      if (!phone?.isValid()) {
+        return Response.json({ error: "invalid_phone" }, { status: 400, headers: { ...NO_STORE_HEADERS } });
+      }
+      const sessionId = crypto.randomBytes(32).toString("hex");
+      const { http, ...data } = await getService().start({
+        email: b?.email,
+        name: b?.name,
+        phoneE164: phone.number,
+        ip: resolveClientIp(req),
+        sessionId
+      });
+      const headers = { ...NO_STORE_HEADERS };
+      if (http === 200) {
+        headers["Set-Cookie"] = `wa_sid=${sessionId}; HttpOnly; Secure; SameSite=None; Partitioned; Path=/api/whatsapp; Max-Age=600`;
+      }
+      return Response.json(data, { status: http, headers });
+    }
+
+    if (action === "send_email_otp") {
+      if (!isAllowedOrigin(req)) {
+        return Response.json({ ok: false, error: "origin_mismatch" }, { status: 403, headers: { ...NO_STORE_HEADERS } });
+      }
+      const { http, ...data } = await getEmailOtpService().sendEmailOtp({
+        email: b?.email,
+        ip: resolveClientIp(req)
+      });
+      return Response.json(data, { status: http, headers: { ...NO_STORE_HEADERS } });
+    }
+
+    if (action === "verify_email_otp") {
+      if (!isAllowedOrigin(req)) {
+        return Response.json({ ok: false, error: "origin_mismatch" }, { status: 403, headers: { ...NO_STORE_HEADERS } });
+      }
+      const { http, ...data } = await getEmailOtpService().verifyEmailOtp({
+        email: b?.email,
+        otp: b?.otp
+      });
+      return Response.json(data, { status: http, headers: { ...NO_STORE_HEADERS } });
     }
 
     return Response.json({ error: "not_found" }, { status: 404, headers: { ...NO_STORE_HEADERS } });

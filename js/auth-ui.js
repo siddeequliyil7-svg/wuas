@@ -27,6 +27,11 @@ import {
     stopWhatsAppAuthPolling
 } from "./whatsapp-auth.js";
 
+import {
+    buildEmailOtpAuthPaneMarkup,
+    initEmailOtpAuthPanel
+} from "./email-otp-auth.js";
+
 export {
     ensureAuthInitialized,
     ensureProfileDashboardDOM,
@@ -66,15 +71,18 @@ export function ensureAuthModalDOM() {
                     <p class="text-xs text-slate-500 dark:text-slate-400 font-['Anek_Malayalam']">വായനക്കാർക്കും എഴുത്തുകാർക്കും സ്വാഗതം</p>
                 </div>
 
-                <!-- Auth Navigation Tabs (WhatsApp, Phone OTP, existing Google) -->
-                <div class="grid grid-cols-3 gap-1 p-1 bg-black/5 dark:bg-white/5 rounded-2xl text-xs font-bold font-english">
-                    <button type="button" class="auth-tab-btn min-h-[44px] py-2 rounded-xl transition active bg-white dark:bg-[#1a1e2e] shadow-xs text-emerald-700 dark:text-emerald-400 cursor-pointer" data-auth-tab="whatsapp">
+                <!-- Auth Navigation Tabs (WhatsApp, Email OTP, Phone OTP, Google) -->
+                <div class="grid grid-cols-4 gap-1 p-1 bg-black/5 dark:bg-white/5 rounded-2xl text-[11px] sm:text-xs font-bold font-english">
+                    <button type="button" class="auth-tab-btn min-h-[44px] py-2 px-1 whitespace-nowrap rounded-xl transition active bg-white dark:bg-[#1a1e2e] shadow-xs text-emerald-700 dark:text-emerald-400 cursor-pointer" data-auth-tab="whatsapp">
                         WhatsApp
                     </button>
-                    <button type="button" class="auth-tab-btn min-h-[44px] py-2 rounded-xl transition text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white cursor-pointer" data-auth-tab="phone">
-                        Phone OTP
+                    <button type="button" class="auth-tab-btn min-h-[44px] py-2 px-1 whitespace-nowrap rounded-xl transition text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white cursor-pointer" data-auth-tab="email">
+                        Email
                     </button>
-                    <button type="button" class="auth-tab-btn min-h-[44px] py-2 rounded-xl transition text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white cursor-pointer" data-auth-tab="google">
+                    <button type="button" class="auth-tab-btn min-h-[44px] py-2 px-1 whitespace-nowrap rounded-xl transition text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white cursor-pointer" data-auth-tab="phone">
+                        Phone
+                    </button>
+                    <button type="button" class="auth-tab-btn min-h-[44px] py-2 px-1 whitespace-nowrap rounded-xl transition text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white cursor-pointer" data-auth-tab="google">
                         Google
                     </button>
                 </div>
@@ -83,6 +91,8 @@ export function ensureAuthModalDOM() {
                 <div id="auth-modal-error" class="hidden p-3 rounded-xl bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900/60 text-red-700 dark:text-red-300 text-xs"></div>
 
                 ${buildWhatsAppAuthPaneMarkup()}
+
+                ${buildEmailOtpAuthPaneMarkup()}
 
                 <!-- ════ TAB 1: GOOGLE SIGN IN ════ -->
                 <div id="auth-pane-google" class="auth-pane hidden space-y-4">
@@ -219,7 +229,7 @@ function showAuthModalError(msg) {
 }
 
 function switchAuthTab(tabName) {
-    if (tabName !== "phone" && tabName !== "google") tabName = "whatsapp";
+    if (tabName !== "email" && tabName !== "phone" && tabName !== "google") tabName = "whatsapp";
     const tabButtons = document.querySelectorAll(".auth-tab-btn");
     const panes = document.querySelectorAll(".auth-pane");
 
@@ -276,6 +286,13 @@ function setupAuthModalListeners() {
 
     // WhatsApp Reverse OTP Panel
     initWhatsAppAuthPanel({
+        onError: (msg) => showAuthModalError(msg),
+        onClearError: () => clearAuthModalError(),
+        onAuthenticated: () => closeAuthModal()
+    });
+
+    // Free 6-Digit Email OTP Panel
+    initEmailOtpAuthPanel({
         onError: (msg) => showAuthModalError(msg),
         onClearError: () => clearAuthModalError(),
         onAuthenticated: () => closeAuthModal()

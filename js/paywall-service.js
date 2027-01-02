@@ -923,6 +923,11 @@ export function showLoginRequiredModal({ book, onLoginSuccess }) {
                     <span>Continue with Google</span>
                 </button>
 
+                <!-- Free Email OTP Option -->
+                <button id="prompt-email-signin-btn" class="w-full py-3 px-4 rounded-2xl bg-[#0284C7] hover:bg-[#0369A1] text-white font-bold text-xs font-english transition shadow-xs flex items-center justify-center gap-2 cursor-pointer touch-target-44">
+                    <span>✉️ Sign in with Email (OTP)</span>
+                </button>
+
                 <!-- Phone OTP Alternative -->
                 <button id="prompt-phone-signin-btn" class="w-full py-3 px-4 rounded-2xl bg-black/5 dark:bg-white/5 hover:bg-black/10 dark:hover:bg-white/10 text-slate-600 dark:text-slate-300 font-semibold text-xs font-english transition flex items-center justify-center gap-2 cursor-pointer touch-target-44">
                     <span>📱 Sign in with Phone Number (OTP)</span>
@@ -957,6 +962,15 @@ export function showLoginRequiredModal({ book, onLoginSuccess }) {
             if (err?.code !== "auth/popup-closed-by-user") {
                 showPaywallToast("Google ലോഗിൻ പരാജയപ്പെട്ടു. ദയവായി വീണ്ടും ശ്രമിക്കുക.", "error");
             }
+        }
+    });
+
+    // Email OTP Click
+    const emailBtn = modal.querySelector("#prompt-email-signin-btn");
+    emailBtn?.addEventListener("click", () => {
+        modal.remove();
+        if (typeof openAuthModal === "function") {
+            openAuthModal("email");
         }
     });
 

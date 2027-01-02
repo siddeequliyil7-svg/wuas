@@ -302,5 +302,10 @@ service cloud.firestore {
     match /whatsapp_rate_limits/{docId} {
       allow read, write: if false;
     }
+
+    // Email OTP verification challenges (server-only via Firebase Admin SDK).
+    match /email_otps/{emailHash} {
+      allow read, write: if false;
+    }
   }
 }

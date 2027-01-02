@@ -913,6 +913,38 @@ export async function signInWithWhatsAppCustomToken(firebaseToken, fallbackMeta 
 }
 
 /**
+ * Completes free 6-digit Email OTP sign-in using a server-minted Firebase custom token.
+ */
+export async function signInWithEmailOtpCustomToken(customToken, fallbackMeta = {}) {
+    const cleanToken = String(customToken || "").trim();
+    if (!cleanToken) {
+        throw new Error("Missing verification token from server.");
+    }
+    const { auth, signInWithCustomToken } = await loadFirebaseAuth();
+    const res = await signInWithCustomToken(auth, cleanToken);
+    const baseProfile = mapFirebaseUser(res.user);
+    const cleanEmail = baseProfile.email || String(fallbackMeta.email || "").trim().toLowerCase();
+    const profile = {
+        ...baseProfile,
+        email: cleanEmail,
+        name: baseProfile.name && baseProfile.name !== "വായനക്കാരൻ"
+            ? baseProfile.name
+            : (cleanEmail ? cleanEmail.split("@")[0] : baseProfile.name),
+        emailVerified: true,
+        provider: "email_otp",
+        providerId: "email_otp",
+        verificationMethod: "email_otp",
+        verificationStatus: "verified"
+    };
+    rotateSessionToken();
+    safeSaveAuthUser(profile);
+    await claimActiveDeviceSession(profile, { rotate: false });
+    recordUserLoginSession(profile).catch(() => {});
+    ensureRealtimeSessionWatcher(profile.uid);
+    return profile;
+}
+
+/**
  * Signs out current user and clears session
  */
 export async function signOutUser() {
