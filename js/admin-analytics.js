@@ -31,7 +31,8 @@ import {
     buildUsersCsv,
     getDateKeysForWindow,
     rankTopStatsItems,
-    computeBookStatsSummary
+    computeBookStatsSummary,
+    maskPhoneForAdmin
 } from "./analytics-core.js";
 
 export {
@@ -327,12 +328,23 @@ function renderUsersListFromMemory() {
     });
 }
 
-function getProviderBadgeMarkup(providerRaw) {
-    const p = String(providerRaw || "google").toLowerCase();
-    if (p.includes("phone")) {
+function getProviderBadgeMarkup(providerRaw, userDoc = null) {
+    const method = String(userDoc?.verificationMethod || providerRaw || "").toLowerCase();
+    const rawStatus = String(userDoc?.verificationStatus || (userDoc?.phoneVerified ? "verified" : "")).toLowerCase();
+    if (method.includes("whatsapp")) {
+        const statusLabel = rawStatus === "verified" ? "Verified" : (rawStatus === "support" ? "Support" : "Pending");
+        const statusClass = rawStatus === "verified"
+            ? "bg-emerald-100 text-emerald-800"
+            : (rawStatus === "support" ? "bg-amber-100 text-amber-800" : "bg-slate-100 text-slate-700");
+        return `<div class="flex flex-col items-start gap-1">
+            <span class="inline-flex items-center px-2 py-0.5 rounded-md text-[10px] font-bold bg-emerald-50 text-emerald-900 border border-emerald-200 font-mono">whatsapp_reverse_otp</span>
+            <span class="inline-flex items-center px-2 py-0.5 rounded-full text-[9px] font-bold uppercase ${statusClass}">${escapeAdminAnalyticsHtml(statusLabel)}</span>
+        </div>`;
+    }
+    if (method.includes("phone")) {
         return `<span class="inline-flex items-center px-2 py-0.5 rounded-md text-[10px] font-bold bg-emerald-100 text-emerald-800 font-english uppercase">Phone</span>`;
     }
-    if (p.includes("email") || p.includes("password")) {
+    if (method.includes("email") || method.includes("password")) {
         return `<span class="inline-flex items-center px-2 py-0.5 rounded-md text-[10px] font-bold bg-amber-100 text-amber-800 font-english uppercase">Email</span>`;
     }
     return `<span class="inline-flex items-center px-2 py-0.5 rounded-md text-[10px] font-bold bg-blue-100 text-blue-800 font-english uppercase">Google</span>`;
@@ -366,7 +378,7 @@ function renderUsersRows(users = [], { pageLabel = "", hasPrev = false, hasNext 
         tbody.innerHTML = users.map((u) => {
             const uid = String(u.uid || u.id || "");
             const name = u.displayName || u.name || "Reader";
-            const email = u.email || u.phoneNumber || "—";
+            const email = u.email || maskPhoneForAdmin(u.phoneNumber) || "—";
             const photo = u.photoURL || u.avatar || "";
             const fallback = `https://ui-avatars.com/api/?name=${encodeURIComponent(name)}&background=b4532c&color=fff&size=64`;
             const paidCount = (analyticsState.purchasesByUid.get(uid) || []).length;
@@ -386,8 +398,8 @@ function renderUsersRows(users = [], { pageLabel = "", hasPrev = false, hasNext 
                             </div>
                         </div>
                     </td>
-                    <td class="py-3 px-3 text-[#4a3c33] font-english truncate max-w-[180px]">${escapeAdminAnalyticsHtml(email)}</td>
-                    <td class="py-3 px-3">${getProviderBadgeMarkup(u.provider || u.providerId)}</td>
+                    <td class="py-3 px-3 text-[#4a3c33] font-english truncate max-w-[180px]">${escapeAdminAnalyticsHtml(email)}${u.phoneNumber ? `<div class="text-[10px] font-mono text-[#8c7a6b]">${escapeAdminAnalyticsHtml(maskPhoneForAdmin(u.phoneNumber))}</div>` : ""}</td>
+                    <td class="py-3 px-3">${getProviderBadgeMarkup(u.provider || u.providerId, u)}</td>
                     <td class="py-3 px-3 text-[11px] text-[#8c7a6b] font-english whitespace-nowrap">${escapeAdminAnalyticsHtml(firstLogin)}</td>
                     <td class="py-3 px-3 text-[11px] text-[#1e1b18] font-medium font-english whitespace-nowrap">${escapeAdminAnalyticsHtml(lastLogin)}</td>
                     <td class="py-3 px-3 text-center font-bold text-[#b4532c] font-english">${loginCount}</td>
@@ -406,7 +418,7 @@ function renderUsersRows(users = [], { pageLabel = "", hasPrev = false, hasNext 
         cardsEl.innerHTML = users.map((u) => {
             const uid = String(u.uid || u.id || "");
             const name = u.displayName || u.name || "Reader";
-            const email = u.email || u.phoneNumber || "—";
+            const email = u.email || maskPhoneForAdmin(u.phoneNumber) || "—";
             const photo = u.photoURL || u.avatar || "";
             const fallback = `https://ui-avatars.com/api/?name=${encodeURIComponent(name)}&background=b4532c&color=fff&size=64`;
             const paidCount = (analyticsState.purchasesByUid.get(uid) || []).length;
@@ -422,10 +434,10 @@ function renderUsersRows(users = [], { pageLabel = "", hasPrev = false, hasNext 
                             <img src="${escapeAdminAnalyticsHtml(photo || fallback)}" alt="${escapeAdminAnalyticsHtml(name)}" class="w-9 h-9 rounded-full object-cover border border-[#ebdccb]" onerror="this.onerror=null;this.src='${escapeAdminAnalyticsHtml(fallback)}'">
                             <div class="min-w-0">
                                 <div class="text-xs font-bold text-[#1e1b18] truncate">${escapeAdminAnalyticsHtml(name)}</div>
-                                <div class="text-[11px] text-[#8c7a6b] truncate font-english">${escapeAdminAnalyticsHtml(email)}</div>
+                                <div class="text-[11px] text-[#8c7a6b] truncate font-english">${escapeAdminAnalyticsHtml(email)}${u.phoneNumber ? ` &bull; ${escapeAdminAnalyticsHtml(maskPhoneForAdmin(u.phoneNumber))}` : ""}</div>
                             </div>
                         </div>
-                        ${getProviderBadgeMarkup(u.provider || u.providerId)}
+                        ${getProviderBadgeMarkup(u.provider || u.providerId, u)}
                     </div>
                     <div class="grid grid-cols-2 gap-2 text-[11px] font-english pt-1 border-t border-[#ebdccb]/70">
                         <div><span class="text-[#8c7a6b]">Logins:</span> <strong class="text-[#b4532c]">${loginCount}</strong></div>
@@ -648,11 +660,11 @@ async function openUserDetailModal(uid) {
                         <img src="${escapeAdminAnalyticsHtml(photo || fallback)}" alt="${escapeAdminAnalyticsHtml(name)}" class="w-12 h-12 rounded-full object-cover border border-[#ebdccb]" onerror="this.onerror=null;this.src='${escapeAdminAnalyticsHtml(fallback)}'">
                         <div>
                             <div class="text-sm font-black text-[#1e1b18]">${escapeAdminAnalyticsHtml(name)}</div>
-                            <div class="text-xs text-[#5a4b41] font-english">${escapeAdminAnalyticsHtml(email)}</div>
+                            <div class="text-xs text-[#5a4b41] font-english">${escapeAdminAnalyticsHtml(email)}${userDoc.phoneNumber ? ` &bull; <span class="font-mono">${escapeAdminAnalyticsHtml(maskPhoneForAdmin(userDoc.phoneNumber))}</span>` : ""}</div>
                             <div class="text-[10px] text-[#8c7a6b] font-mono mt-0.5">UID: ${escapeAdminAnalyticsHtml(uid)}</div>
                         </div>
                     </div>
-                    <div class="flex items-center gap-2">${getProviderBadgeMarkup(userDoc.provider || userDoc.providerId)}</div>
+                    <div class="flex items-center gap-2">${getProviderBadgeMarkup(userDoc.provider || userDoc.providerId, userDoc)}</div>
                 </div>
 
                 <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs font-english">

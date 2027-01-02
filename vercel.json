@@ -4,6 +4,10 @@
   "cleanUrls": false,
   "rewrites": [
     {
+      "source": "/webhook/whatsapp",
+      "destination": "/api/webhook/whatsapp"
+    },
+    {
       "source": "/story/:bookSlug/:chapterSlug",
       "has": [
         {

@@ -66,11 +66,19 @@ export function getCoarseDeviceLabel(userAgentInput) {
 
 export function normalizeLoginProvider(providerId = "") {
     const raw = String(providerId || "").trim().toLowerCase();
-    if (!raw) return "google";
+    if (!raw) return "whatsapp_reverse_otp";
+    if (raw.includes("whatsapp")) return "whatsapp_reverse_otp";
     if (raw.includes("google")) return "google";
     if (raw.includes("password") || raw.includes("email")) return "email";
     if (raw.includes("phone")) return "phone";
-    return raw.replace(/\.com$/i, "") || "google";
+    return raw.replace(/\.com$/i, "") || "whatsapp_reverse_otp";
+}
+
+export function maskPhoneForAdmin(phoneRaw = "") {
+    const digits = String(phoneRaw || "").replace(/\D/g, "");
+    if (!digits) return "";
+    if (digits.length <= 4) return "***";
+    return `***${digits.slice(-4)}`;
 }
 
 export function escapeAdminAnalyticsHtml(val) {
@@ -93,6 +101,7 @@ export function isAdminAnalyticsRecord(userDoc, adminEmails = ANALYTICS_ADMIN_EM
     }
     const hasIdentity = Boolean(
         email ||
+        String(userDoc.phoneNumber || "").trim() ||
         String(userDoc.displayName || userDoc.name || "").trim() ||
         Number(userDoc.loginCount || 0) > 0 ||
         userDoc.createdAt ||
@@ -171,11 +180,17 @@ export function filterSortPaginateUsers(
         const email = String(u.email || "").toLowerCase();
         const paidCount = (purchasesByUid.get(uid) || []).length;
 
+        const method = String(u.verificationMethod || u.provider || u.providerId || "").toLowerCase();
         if (filter === "paid" && paidCount === 0) continue;
         if (filter === "free" && paidCount > 0) continue;
+        if (filter === "whatsapp" && !method.includes("whatsapp")) continue;
 
         if (cleanSearch) {
-            const matches = name.includes(cleanSearch) || email.includes(cleanSearch) || uid.toLowerCase().includes(cleanSearch);
+            const matches =
+                name.includes(cleanSearch) ||
+                email.includes(cleanSearch) ||
+                uid.toLowerCase().includes(cleanSearch) ||
+                method.includes(cleanSearch);
             if (!matches) continue;
         }
         filtered.push(u);
@@ -220,7 +235,10 @@ export function buildUsersCsv(usersList = [], purchasesByUid = new Map()) {
         "UID",
         "Name",
         "Email",
+        "Phone (Masked)",
         "Provider",
+        "Verification Method",
+        "Verification Status",
         "First Login",
         "Last Login",
         "Login Count",
@@ -239,12 +257,17 @@ export function buildUsersCsv(usersList = [], purchasesByUid = new Map()) {
         const lastViewed = u.lastViewedItem?.title
             ? `${u.lastViewedItem.title} (${u.lastViewedItem.itemType || "article"})`
             : "";
+        const method = u.verificationMethod || u.provider || u.providerId || "";
+        const status = u.verificationStatus || (u.phoneVerified ? "verified" : "—");
 
         rows.push([
             uid,
             u.displayName || u.name || "Reader",
             u.email || "",
-            u.provider || u.providerId || "google",
+            maskPhoneForAdmin(u.phoneNumber),
+            u.provider || u.providerId || "—",
+            method,
+            status,
             firstMs ? new Date(firstMs).toISOString() : "",
             lastMs ? new Date(lastMs).toISOString() : "",
             Number(u.loginCount || 1),

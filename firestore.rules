@@ -267,5 +267,23 @@ service cloud.firestore {
         allow write: if false;
       }
     }
+
+    // WhatsApp Business Cloud API Reverse OTP (server-only via Firebase Admin SDK).
+    // Enable Firestore TTL policy on `expiresAt` for all three collections below.
+    // No composite indexes are required.
+    // Client-side `users/{userId}` writes are restricted by isAllowedUserClientKeys()
+    // so clients can never spoof verificationMethod, verificationStatus, phoneVerified,
+    // emailVerified, or whatsappVerifiedAt.
+    match /whatsapp_challenges/{docId} {
+      allow read, write: if false;
+    }
+
+    match /whatsapp_messages/{docId} {
+      allow read, write: if false;
+    }
+
+    match /whatsapp_rate_limits/{docId} {
+      allow read, write: if false;
+    }
   }
 }

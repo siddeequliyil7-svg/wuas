@@ -760,6 +760,39 @@ export async function verifyPhoneOtp(otpCode) {
 }
 
 /**
+ * Completes passwordless WhatsApp Business Cloud API Reverse OTP sign-in
+ * using a server-minted Firebase custom token.
+ */
+export async function signInWithWhatsAppCustomToken(firebaseToken, fallbackMeta = {}) {
+    const cleanToken = String(firebaseToken || "").trim();
+    if (!cleanToken) {
+        throw new Error("Missing verification token from server.");
+    }
+    const { auth, signInWithCustomToken } = await loadFirebaseAuth();
+    const res = await signInWithCustomToken(auth, cleanToken);
+    const baseProfile = mapFirebaseUser(res.user);
+    const profile = {
+        ...baseProfile,
+        name: baseProfile.name && baseProfile.name !== "വായനക്കാരൻ"
+            ? baseProfile.name
+            : (String(fallbackMeta.name || "").trim() || baseProfile.name),
+        email: baseProfile.email || String(fallbackMeta.email || "").trim().toLowerCase(),
+        phoneNumber: baseProfile.phoneNumber || String(fallbackMeta.phoneE164 || "").trim(),
+        emailVerified: false,
+        phoneVerified: true,
+        provider: "whatsapp_reverse_otp",
+        providerId: "whatsapp_reverse_otp",
+        verificationMethod: "whatsapp_reverse_otp",
+        verificationStatus: "verified"
+    };
+    rotateSessionToken();
+    safeSaveAuthUser(profile);
+    await claimActiveDeviceSession(profile, { rotate: false });
+    ensureRealtimeSessionWatcher(profile.uid);
+    return profile;
+}
+
+/**
  * Signs out current user and clears session
  */
 export async function signOutUser() {

@@ -21,6 +21,12 @@ import {
     closeProfileDashboard
 } from "./profile-dashboard.js";
 
+import {
+    buildWhatsAppAuthPaneMarkup,
+    initWhatsAppAuthPanel,
+    stopWhatsAppAuthPolling
+} from "./whatsapp-auth.js";
+
 export {
     ensureAuthInitialized,
     ensureProfileDashboardDOM,
@@ -60,21 +66,26 @@ export function ensureAuthModalDOM() {
                     <p class="text-xs text-slate-500 dark:text-slate-400 font-['Anek_Malayalam']">വായനക്കാർക്കും എഴുത്തുകാർക്കും സ്വാഗതം</p>
                 </div>
 
-                <!-- Auth Navigation Tabs (Google, Phone OTP) -->
-                <div class="grid grid-cols-2 gap-1 p-1 bg-black/5 dark:bg-white/5 rounded-2xl text-xs font-bold font-english">
-                    <button type="button" class="auth-tab-btn py-2 rounded-xl transition active bg-white dark:bg-[#1a1e2e] shadow-xs text-[#b4532c] dark:text-amber-400" data-auth-tab="google">
-                        Google
+                <!-- Auth Navigation Tabs (WhatsApp, Phone OTP, existing Google) -->
+                <div class="grid grid-cols-3 gap-1 p-1 bg-black/5 dark:bg-white/5 rounded-2xl text-xs font-bold font-english">
+                    <button type="button" class="auth-tab-btn min-h-[44px] py-2 rounded-xl transition active bg-white dark:bg-[#1a1e2e] shadow-xs text-emerald-700 dark:text-emerald-400 cursor-pointer" data-auth-tab="whatsapp">
+                        WhatsApp
                     </button>
-                    <button type="button" class="auth-tab-btn py-2 rounded-xl transition text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white" data-auth-tab="phone">
+                    <button type="button" class="auth-tab-btn min-h-[44px] py-2 rounded-xl transition text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white cursor-pointer" data-auth-tab="phone">
                         Phone OTP
+                    </button>
+                    <button type="button" class="auth-tab-btn min-h-[44px] py-2 rounded-xl transition text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white cursor-pointer" data-auth-tab="google">
+                        Google
                     </button>
                 </div>
 
                 <!-- Error Notification Box -->
                 <div id="auth-modal-error" class="hidden p-3 rounded-xl bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900/60 text-red-700 dark:text-red-300 text-xs"></div>
 
+                ${buildWhatsAppAuthPaneMarkup()}
+
                 <!-- ════ TAB 1: GOOGLE SIGN IN ════ -->
-                <div id="auth-pane-google" class="auth-pane space-y-4">
+                <div id="auth-pane-google" class="auth-pane hidden space-y-4">
                     <p class="text-xs text-center text-[#705e50] dark:text-slate-400 font-['Anek_Malayalam']">
                         ഒരു ക്ലിക്കിൽ നിങ്ങളുടെ Google അക്കൗണ്ട് വഴി നേരിട്ട് പ്രവേശിക്കുക.
                     </p>
@@ -145,7 +156,7 @@ export function ensureAuthModalDOM() {
 /**
  * Opens the auth modal
  */
-export function openAuthModal(defaultTab = "google") {
+export function openAuthModal(defaultTab = "whatsapp") {
     ensureAuthInitialized().catch(() => {});
     ensureAuthModalDOM();
     const modal = document.getElementById("nuqtha-auth-modal");
@@ -183,6 +194,7 @@ export function closeAuthModal() {
         window.dispatchEvent(new CustomEvent("nuqtha:auth-modal-closed"));
         clearAuthModalError();
         cleanupRecaptcha();
+        stopWhatsAppAuthPolling();
         if (resendTimerInterval) {
             clearInterval(resendTimerInterval);
             resendTimerInterval = null;
@@ -207,7 +219,7 @@ function showAuthModalError(msg) {
 }
 
 function switchAuthTab(tabName) {
-    if (tabName !== "phone") tabName = "google";
+    if (tabName !== "phone" && tabName !== "google") tabName = "whatsapp";
     const tabButtons = document.querySelectorAll(".auth-tab-btn");
     const panes = document.querySelectorAll(".auth-pane");
 
@@ -260,6 +272,13 @@ function setupAuthModalListeners() {
             const tab = btn.dataset.authTab;
             if (tab) switchAuthTab(tab);
         });
+    });
+
+    // WhatsApp Reverse OTP Panel
+    initWhatsAppAuthPanel({
+        onError: (msg) => showAuthModalError(msg),
+        onClearError: () => clearAuthModalError(),
+        onAuthenticated: () => closeAuthModal()
     });
 
     // Google Sign-In
@@ -432,7 +451,7 @@ export function initHeaderAuthUI(options = {}) {
     if (signinBtn) {
         signinBtn.addEventListener("click", () => {
             ensureAuthInitialized().catch(() => {});
-            openAuthModal("google");
+            openAuthModal("whatsapp");
         });
     }
 
