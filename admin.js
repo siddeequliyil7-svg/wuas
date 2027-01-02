@@ -2475,6 +2475,9 @@ function bindRichTextEditorToolbar({
     toolHighlightCardBtn,
     toolH2Btn,
     toolH3Btn,
+    toolSuperscriptBtn,
+    toolFontDecBtn,
+    toolFontIncBtn,
     toolInlineImgBtn,
     inlineImgFileInput,
     imgOptionsModal,
@@ -2486,6 +2489,7 @@ function bindRichTextEditorToolbar({
     if (!contentTextarea) return;
 
     let pendingLocalBase64 = "";
+    const INLINE_FONT_SCALES = [0.75, 0.85, 0.92, 1, 1.15, 1.3, 1.5, 1.75];
 
     function wrapSelectedText(prefix, suffix, defaultPlaceholder = "ഇവിടെ ടെക്സ്റ്റ് നൽകുക") {
         const start = contentTextarea.selectionStart;
@@ -2498,9 +2502,104 @@ function bindRichTextEditorToolbar({
         contentTextarea.setSelectionRange(start + prefix.length, start + prefix.length + selected.length);
     }
 
+    function toggleWrappedMarkup(openTag, closeTag, defaultPlaceholder = "1") {
+        const start = contentTextarea.selectionStart;
+        const end = contentTextarea.selectionEnd;
+        const text = contentTextarea.value;
+        const selected = text.substring(start, end);
+
+        if (selected) {
+            if (selected.startsWith(openTag) && selected.endsWith(closeTag) && selected.length >= openTag.length + closeTag.length) {
+                const unwrapped = selected.slice(openTag.length, selected.length - closeTag.length);
+                contentTextarea.value = text.substring(0, start) + unwrapped + text.substring(end);
+                contentTextarea.focus();
+                contentTextarea.setSelectionRange(start, start + unwrapped.length);
+                return;
+            }
+            const before = text.substring(Math.max(0, start - openTag.length), start);
+            const after = text.substring(end, end + closeTag.length);
+            if (before === openTag && after === closeTag) {
+                contentTextarea.value = text.substring(0, start - openTag.length) + selected + text.substring(end + closeTag.length);
+                contentTextarea.focus();
+                contentTextarea.setSelectionRange(start - openTag.length, start - openTag.length + selected.length);
+                return;
+            }
+            wrapSelectedText(openTag, closeTag, defaultPlaceholder);
+        } else {
+            wrapSelectedText(openTag, closeTag, defaultPlaceholder);
+        }
+    }
+
+    function stepInlineFontSize(direction) {
+        const start = contentTextarea.selectionStart;
+        const end = contentTextarea.selectionEnd;
+        const text = contentTextarea.value;
+        const selected = text.substring(start, end);
+
+        const findNearestScaleIndex = (val) => {
+            let bestIdx = 3; // 1.0 default
+            let bestDiff = Infinity;
+            INLINE_FONT_SCALES.forEach((scale, idx) => {
+                const diff = Math.abs(scale - val);
+                if (diff < bestDiff) {
+                    bestDiff = diff;
+                    bestIdx = idx;
+                }
+            });
+            return bestIdx;
+        };
+
+        const applyNewScale = (replaceStart, replaceEnd, innerText, currentScale) => {
+            const curIdx = findNearestScaleIndex(currentScale);
+            const nextIdx = Math.min(INLINE_FONT_SCALES.length - 1, Math.max(0, curIdx + direction));
+            const nextScale = INLINE_FONT_SCALES[nextIdx];
+            if (nextScale === 1) {
+                contentTextarea.value = text.substring(0, replaceStart) + innerText + text.substring(replaceEnd);
+                contentTextarea.focus();
+                contentTextarea.setSelectionRange(replaceStart, replaceStart + innerText.length);
+                return;
+            }
+            const prefix = `[size=${nextScale}em]`;
+            const suffix = `[/size]`;
+            contentTextarea.value = text.substring(0, replaceStart) + prefix + innerText + suffix + text.substring(replaceEnd);
+            contentTextarea.focus();
+            contentTextarea.setSelectionRange(replaceStart + prefix.length, replaceStart + prefix.length + innerText.length);
+        };
+
+        // 1. Selected text already includes [size=...]...[/size]
+        const selectedSizeMatch = selected.match(/^\[size=([0-9.]+)(?:em)?\]([\s\S]*)\[\/size\]$/i);
+        if (selectedSizeMatch) {
+            const curVal = parseFloat(selectedSizeMatch[1]) || 1;
+            applyNewScale(start, end, selectedSizeMatch[2], curVal);
+            return;
+        }
+
+        // 2. Surrounding text already has [size=...] right before start and [/size] right after end
+        const beforeSlice = text.substring(0, start);
+        const afterSlice = text.substring(end);
+        const beforeMatch = beforeSlice.match(/\[size=([0-9.]+)(?:em)?\]$/i);
+        if (beforeMatch && /^\[\/size\]/i.test(afterSlice)) {
+            const curVal = parseFloat(beforeMatch[1]) || 1;
+            applyNewScale(
+                start - beforeMatch[0].length,
+                end + "[/size]".length,
+                selected,
+                curVal
+            );
+            return;
+        }
+
+        // 3. Fresh wrap on selected text (or placeholder if empty)
+        const targetText = selected || "ടെക്സ്റ്റ്";
+        applyNewScale(start, end, targetText, 1);
+    }
+
     if (toolBoldBtn) toolBoldBtn.addEventListener("click", () => wrapSelectedText("**", "**"));
     if (toolH2Btn) toolH2Btn.addEventListener("click", () => wrapSelectedText("\n\n## ", "\n\n", "പ്രധാന ഉപതലക്കെട്ട് (H2)"));
     if (toolH3Btn) toolH3Btn.addEventListener("click", () => wrapSelectedText("\n\n### ", "\n\n", "ഉപതലക്കെട്ട് (H3)"));
+    if (toolSuperscriptBtn) toolSuperscriptBtn.addEventListener("click", () => toggleWrappedMarkup("<sup>", "</sup>", "1"));
+    if (toolFontDecBtn) toolFontDecBtn.addEventListener("click", () => stepInlineFontSize(-1));
+    if (toolFontIncBtn) toolFontIncBtn.addEventListener("click", () => stepInlineFontSize(1));
     if (toolHighlightCardBtn) {
         toolHighlightCardBtn.addEventListener("click", () => {
             wrapSelectedText("\n\n:::highlight\n", "\n:::\n\n", "പ്രത്യേകം ശ്രദ്ധിക്കേണ്ട പ്രധാന വരികൾ അല്ലെങ്കിൽ ഉദ്ധരണി ഇവിടെ നൽകുക.");
@@ -2661,6 +2760,9 @@ function initFormattingToolbar() {
         toolHighlightCardBtn: document.getElementById("tool-highlight-card-btn"),
         toolH2Btn: document.getElementById("tool-h2-btn"),
         toolH3Btn: document.getElementById("tool-h3-btn"),
+        toolSuperscriptBtn: document.getElementById("tool-superscript-btn"),
+        toolFontDecBtn: document.getElementById("tool-font-dec-btn"),
+        toolFontIncBtn: document.getElementById("tool-font-inc-btn"),
         toolInlineImgBtn: document.getElementById("tool-inline-img-btn"),
         inlineImgFileInput: document.getElementById("inline-img-file-input"),
         imgOptionsModal: document.getElementById("img-options-modal"),
@@ -2679,6 +2781,9 @@ function initFormattingToolbar() {
         toolHighlightCardBtn: document.getElementById("bm-tool-highlight-card-btn"),
         toolH2Btn: document.getElementById("bm-tool-h2-btn"),
         toolH3Btn: document.getElementById("bm-tool-h3-btn"),
+        toolSuperscriptBtn: document.getElementById("bm-tool-superscript-btn"),
+        toolFontDecBtn: document.getElementById("bm-tool-font-dec-btn"),
+        toolFontIncBtn: document.getElementById("bm-tool-font-inc-btn"),
         toolInlineImgBtn: document.getElementById("bm-tool-inline-img-btn"),
         inlineImgFileInput: document.getElementById("bm-inline-img-file-input"),
         imgOptionsModal: document.getElementById("bm-img-options-modal"),
@@ -3224,6 +3329,9 @@ async function handleSaveBookStep1(e) {
     const authorInput = document.getElementById("book-meta-author");
     const author = (authorInput?.value || "").trim() || "Single Author";
 
+    const transcriptionInput = document.getElementById("book-meta-transcription");
+    const transcription = (transcriptionInput?.value || "").trim();
+
     const tagInput = document.getElementById("book-meta-tag") || document.querySelector('[name="book-meta-tag"]');
     const tagId = String(tagInput?.value || "").trim();
     const tag = adminCategoryNames.get(tagId) || tagId || "Premium Book";
@@ -3318,6 +3426,7 @@ async function handleSaveBookStep1(e) {
             title: name,
             bookName: name,
             author,
+            transcription,
             category: tag,
             categoryId: tagId,
             categorySlug: tagId,
@@ -3358,6 +3467,7 @@ async function handleSaveBookStep1(e) {
             title: name,
             bookName: name,
             author: author,
+            transcription: transcription,
             category: tag,
             categoryId: tagId,
             categorySlug: tagId,
@@ -3400,6 +3510,7 @@ async function handleSaveBookStep1(e) {
             title: name,
             bookName: name,
             author: author,
+            transcription: transcription,
             category: tag,
             categoryId: tagId,
             categorySlug: tagId,
@@ -3686,6 +3797,8 @@ function resetBookManagerForm() {
 
     if (nameInput) nameInput.value = "";
     if (authorInput) authorInput.value = "";
+    const bookTranscriptionInput = document.getElementById("book-meta-transcription");
+    if (bookTranscriptionInput) bookTranscriptionInput.value = "";
     if (tagInput) tagInput.value = "premium-book";
     const categoryInput = document.getElementById("book-custom-category");
     if (categoryInput) categoryInput.value = "";
@@ -3774,6 +3887,8 @@ function selectActiveBook(bookName, bookId = "") {
         else delete bookSlugInput.dataset.touched;
     }
     if (authorInput) authorInput.value = activeBookAuthor;
+    const bookTranscriptionInput = document.getElementById("book-meta-transcription");
+    if (bookTranscriptionInput) bookTranscriptionInput.value = bookCover?.transcription || "";
     const bookCategoryId = bookCover ? getArticleCategoryId(bookCover) : "premium-book";
     const bookCategoryName = bookCover
         ? adminCategoryNames.get(bookCategoryId) || bookCover.category || bookCategoryId
@@ -5564,6 +5679,7 @@ function renderAdminBooksTab(articles) {
                         </div>
                         <h4 class="text-sm font-extrabold text-[#1e1b18] truncate leading-tight">${safeTitle}</h4>
                         <p class="text-[11px] font-bold text-[#8c7a6b] truncate">✍️ ${escapeAdminHtml(book.author || book.authorName || 'Single Author')}</p>
+                        ${book.transcription ? `<p class="text-[10px] font-semibold text-slate-600 truncate">📝 കേട്ടെഴുത്ത്: ${escapeAdminHtml(book.transcription)}</p>` : ''}
                         ${bookDate ? `<p class="text-[10px] text-slate-400 font-english">📅 ${escapeAdminHtml(bookDate)}</p>` : ''}
                     </div>
                 </div>

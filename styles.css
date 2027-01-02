@@ -57,6 +57,7 @@ html.dark body {
     --text-muted: #475569;
     --accent: #0369A1;
     --accent-bright: #0284C7;
+    --on-accent: #FFFFFF;
     --accent-navy: #0F172A;
     --reading-bg: #FFFFFF;
     --terracotta: #0369A1;
@@ -105,6 +106,7 @@ body.dark-mode {
     --text-muted: #94A3B8;
     --accent: #38BDF8;
     --accent-bright: #0EA5E9;
+    --on-accent: #FFFFFF;
     --accent-navy: #F8FAFC;
     --terracotta: #38BDF8;
     --terracotta-dark: #7DD3FC;
@@ -4633,15 +4635,32 @@ html.dark {
 .book-unlock-button {
     flex: 0 0 auto;
     min-height: 44px;
-    padding: 9px 15px;
-    border: 0;
+    padding: 10px 18px;
+    border: 2px solid #ffffff;
     border-radius: 999px;
-    background: var(--book-hero-accent);
-    color: var(--on-accent);
-    font-size: .78rem;
+    background: linear-gradient(135deg, #0b5ed7 0%, #0369a1 100%);
+    color: #ffffff !important;
+    font-size: .82rem;
     font-weight: 800;
+    letter-spacing: 0.01em;
+    box-shadow: 0 4px 14px rgba(3, 105, 161, 0.35), 0 0 0 1px rgba(11, 94, 215, 0.65);
+    cursor: pointer;
+    transition: transform 150ms ease, background 150ms ease, color 150ms ease, box-shadow 150ms ease;
 }
-.book-unlock-button:hover { filter: brightness(.92); }
+.book-unlock-button:hover,
+.book-unlock-button:focus-visible {
+    background: linear-gradient(135deg, #094db1 0%, #075985 100%);
+    color: #fef08a !important;
+    transform: translateY(-1px);
+    box-shadow: 0 6px 18px rgba(3, 105, 161, 0.45), 0 0 0 2px #fde047;
+}
+html.dark .book-unlock-button,
+body.dark-mode .book-unlock-button {
+    border-color: rgba(255, 255, 255, 0.9);
+    background: linear-gradient(135deg, #0284c7 0%, #0b5ed7 100%);
+    color: #ffffff !important;
+    box-shadow: 0 4px 16px rgba(2, 132, 199, 0.45), 0 0 0 1px rgba(255, 255, 255, 0.35);
+}
 
 .chapter-card-link { color: var(--book-hero-text); }
 .chapter-card-link .chapter-thumbnail {
@@ -4934,6 +4953,21 @@ html.dark #art-content b,
 body.dark-mode .article-body strong,
 body.dark-mode #art-content strong {
     color: #ffffff !important;
+}
+
+.article-body sup,
+#art-content sup,
+.reading-p sup {
+    font-size: 0.72em;
+    line-height: 0;
+    position: relative;
+    vertical-align: baseline;
+    top: -0.45em;
+    font-weight: 700;
+}
+
+.wuas-inline-fs {
+    line-height: 1.65;
 }
 
 /* Responsive, Centered & Rounded Article Images */

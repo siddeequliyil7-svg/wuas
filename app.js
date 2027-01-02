@@ -4154,6 +4154,7 @@ function buildHomeDarkBandHtml({ videos = [], darsFolders = [], darsClasses = []
                         <span class="wuas-dark-book-badge${isFree ? " is-free" : " is-premium"}">${isFree ? "Free Book" : "Premium Book"}</span>
                         <h3 class="wuas-dark-book-title">${escapeHtml(cleanTitle)}</h3>
                         ${metaLine ? `<p class="wuas-dark-book-meta tabular-nums">${escapeHtml(metaLine)}</p>` : ""}
+                        ${book.transcription ? `<p class="wuas-dark-book-meta">📝 കേട്ടെഴുത്ത്: ${escapeHtml(book.transcription)}</p>` : ""}
                         <span class="wuas-dark-book-cta">${isFree ? "Read Book" : "View Book"}</span>
                     </div>
                 </a>
@@ -4761,6 +4762,28 @@ function formatRichContent(rawText, contentStyle = "") {
             return true;
         });
 
+    const formatAppInlineText = (rawText, strongCls = "font-black") => {
+        return String(rawText ?? "")
+            .replace(/<\s*(script|iframe|object|embed|style)\b[^>]*>[\s\S]*?<\/\s*\1\s*>/gi, "")
+            .replace(/<\s*(script|iframe|object|embed|link|meta)\b[^>]*\/?>/gi, "")
+            .replace(/\son[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, "")
+            .replace(/javascript\s*:/gi, "")
+            .replace(/\*\*(.*?)\*\*/g, `<strong class="${strongCls}">$1</strong>`)
+            .replace(/==(.*?)==/g, '<mark class="text-marker">$1</mark>')
+            .replace(/\[sup\]([\s\S]*?)\[\/sup\]/gi, "<sup>$1</sup>")
+            .replace(/<sup\b[^>]*>([\s\S]*?)<\/sup>/gi, "<sup>$1</sup>")
+            .replace(/<sub\b[^>]*>([\s\S]*?)<\/sub>/gi, "<sub>$1</sub>")
+            .replace(/\[size\s*=\s*([0-9]+(?:\.[0-9]+)?)(em|px)?\]([\s\S]*?)\[\/size\]/gi, (_, numStr, unit, inner) => {
+                const num = parseFloat(numStr);
+                if (!Number.isFinite(num)) return inner;
+                const resolvedUnit = (unit || "em").toLowerCase() === "px" ? "px" : "em";
+                const clamped = resolvedUnit === "px"
+                    ? Math.min(32, Math.max(12, Math.round(num)))
+                    : Math.min(2.0, Math.max(0.75, Math.round(num * 100) / 100));
+                return `<span class="wuas-inline-fs" style="font-size: ${clamped}${resolvedUnit};">${inner}</span>`;
+            });
+    };
+
     return paragraphs
         .map(paragraph => {
             const p = paragraph.trim();
@@ -4768,25 +4791,21 @@ function formatRichContent(rawText, contentStyle = "") {
             // Dedicated Highlight Card Callout: :::highlight ... ::: or > [!NOTE]
             if (p.startsWith(":::highlight") && p.endsWith(":::")) {
                 const inner = p.replace(/^:::highlight\s*/, "").replace(/\s*:::$/, "").trim();
-                const formattedInner = inner
-                    .replace(/\*\*(.*?)\*\*/g, '<strong class="font-black">$1</strong>')
-                    .replace(/==(.*?)==/g, '<mark class="text-marker">$1</mark>');
+                const formattedInner = formatAppInlineText(inner, "font-black");
                 return `<div class="highlight-glass-card"><p>${formattedInner}</p></div>`;
             }
 
             // Subheadings: H2 (## ) and H3 (### )
             if (p.startsWith("## ")) {
-                return `<h2 class="article-h2 text-xl font-bold mt-6 mb-2 text-[var(--text)] dark:text-white">${p.replace("## ", "")}</h2>`;
+                return `<h2 class="article-h2 text-xl font-bold mt-6 mb-2 text-[var(--text)] dark:text-white">${formatAppInlineText(p.replace("## ", ""), "font-black")}</h2>`;
             }
             if (p.startsWith("### ")) {
-                return `<h3 class="article-h3 text-lg font-bold mt-4 mb-2 text-[var(--text)] dark:text-white">${p.replace("### ", "")}</h3>`;
+                return `<h3 class="article-h3 text-lg font-bold mt-4 mb-2 text-[var(--text)] dark:text-white">${formatAppInlineText(p.replace("### ", ""), "font-black")}</h3>`;
             }
 
             // Editorial Blockquote
             if (p.startsWith("> ")) {
-                const quoteText = p.replace(/^>\s*/, "").trim()
-                    .replace(/\*\*(.*?)\*\*/g, '<strong class="font-black">$1</strong>')
-                    .replace(/==(.*?)==/g, '<mark class="text-marker">$1</mark>');
+                const quoteText = formatAppInlineText(p.replace(/^>\s*/, "").trim(), "font-black");
                 return `<blockquote class="editorial-quote"><p>${quoteText}</p></blockquote>`;
             }
 
@@ -4803,10 +4822,8 @@ function formatRichContent(rawText, contentStyle = "") {
                 `;
             }
 
-            // Parse bold (**text**) and highlight (==text==)
-            let formatted = p
-                .replace(/\*\*(.*?)\*\*/g, '<strong class="font-black text-[var(--text)] dark:text-white">$1</strong>')
-                .replace(/==(.*?)==/g, '<mark class="text-marker">$1</mark>');
+            // Parse bold (**text**), highlight (==text==), superscript, and inline font size
+            const formatted = formatAppInlineText(p, "font-black text-[var(--text)] dark:text-white");
 
             return `<p class="reading-p" ${contentStyle || ""}>${formatted}</p>`;
         })
@@ -4819,6 +4836,9 @@ function stripMarkdown(text) {
     return text
         .replace(/:::highlight[\s\S]*?:::/g, "")
         .replace(/!\[.*?\](?:\(.*?\))?/g, "")
+        .replace(/\[size\s*=\s*[^\]]+\]([\s\S]*?)\[\/size\]/gi, "$1")
+        .replace(/\[sup\]([\s\S]*?)\[\/sup\]/gi, "$1")
+        .replace(/<\/?(?:sup|sub|span)[^>]*>/gi, "")
         .replace(/==(.*?)==/g, "$1")
         .replace(/\*\*(.*?)\*\*/g, "$1")
         .replace(/\*(.*?)\*/g, "$1")
@@ -5390,6 +5410,7 @@ function renderBooksCategoryFeed(container) {
                     <div class="wuas-book-body">
                         <h2 class="wuas-book-title">${escapeHtml(cleanTitle)}</h2>
                         ${volumeIssueLabel ? `<p class="wuas-book-meta tabular-nums">${volumeIssueLabel}</p>` : ""}
+                        ${book.transcription ? `<p class="wuas-book-meta truncate">📝 കേട്ടെഴുത്ത്: ${escapeHtml(book.transcription)}</p>` : ""}
                         <span class="wuas-book-cta${isFree ? " is-free" : " is-premium"}">
                             ${isFree ? "Read Free" : "Buy Now"}
                         </span>
@@ -5439,8 +5460,9 @@ export async function loadBooksToFrontend() {
           <span class="text-xs font-semibold px-2 py-0.5 rounded ${isPremium ? 'bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300' : 'bg-green-100 text-green-800 dark:bg-green-900/40 dark:text-green-300'}">
             ${isPremium ? 'PREMIUM' : 'FREE'}
           </span>
-          <h3 class="font-bold text-lg mt-2 text-gray-800 dark:text-white">${book.title || 'Untitled Book'}</h3>
-          <p class="text-sm text-gray-600 dark:text-slate-400">Author: ${book.author || 'WUAS Press'}</p>
+          <h3 class="font-bold text-lg mt-2 text-gray-800 dark:text-white">${escapeHtml(book.title || 'Untitled Book')}</h3>
+          <p class="text-sm text-gray-600 dark:text-slate-400">Author: ${escapeHtml(book.author || 'WUAS Press')}</p>
+          ${book.transcription ? `<p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">📝 കേട്ടെഴുത്ത്: ${escapeHtml(book.transcription)}</p>` : ""}
         </div>
         <a href="${targetUrl}" class="mt-4 bg-[#0369A1] text-white px-3 py-1.5 rounded text-sm hover:opacity-90 transition text-center inline-block font-semibold">
           ${isPremium ? 'Buy Now' : 'Read Free'}
