@@ -34,16 +34,25 @@ test("1. Superscript formatting buttons and <sup> rendering exist in editor and 
     assert.match(appJs, /<sup\\b\[\^>\]\*>([\s\S]*?)<\\\/sup>/);
 });
 
-test("2. Audio player overflow menu hides Download while keeping Playback speed", () => {
+test("2. Audio player hides native download controls and renders rich reader UI + compact chapter mini control", () => {
     assert.match(articleHtml, /<audio controls preload="none" controlsList="nodownload"/);
     assert.doesNotMatch(articleHtml, /controlsList="[^"]*noplaybackrate/);
+    assert.match(articleHtml, /class="wuas-mini-audio-btn"/);
+    assert.match(articleHtml, /class="wuas-mini-lock-btn"/);
+    assert.match(articleHtml, /class="wuas-voice-audio-player wuas-rich-audio-card/);
+    assert.match(articleHtml, /data-audio-scrubber/);
+    assert.match(articleHtml, /data-audio-speed/);
+    assert.match(articleHtml, /class="hidden wuas-audio-engine"/);
+    assert.match(articleHtml, /function initVoiceAudioPlayers/);
+    assert.match(stylesCss, /\.wuas-mini-audio-btn/);
+    assert.match(stylesCss, /\.wuas-rich-audio-card/);
     assert.match(adminHtml, /id="art-audio-preview"[^>]*controlsList="nodownload"/);
     assert.match(adminHtml, /id="bm-art-audio-preview"[^>]*controlsList="nodownload"/);
 });
 
 test("3. Voice Audio / Chapter Audio label header is removed above player controls", () => {
     const start = articleHtml.indexOf("function buildVoiceAudioPlayerHtml");
-    const end = articleHtml.indexOf("function syncArticleVoiceAudioPlayer");
+    const end = articleHtml.indexOf("function initVoiceAudioPlayers");
     assert.ok(start !== -1 && end !== -1 && end > start);
     const fnBody = articleHtml.slice(start, end);
     assert.doesNotMatch(fnBody, />Voice Audio</);
