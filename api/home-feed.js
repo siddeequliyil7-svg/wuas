@@ -14,6 +14,76 @@ const FIRESTORE_API_KEY = process.env.FIREBASE_API_KEY || process.env.VITE_FIREB
 const REST_BASE = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(FIRESTORE_PROJECT_ID)}/databases/(default)/documents`;
 const ALLOWED_HOME_COLLECTIONS = new Set(["articles", "books", "authors", "categories"]);
 
+const HOME_FEED_CACHE_TTL_MS = 60 * 1000;
+const HOME_FEED_STALE_TTL_MS = 30 * 60 * 1000;
+const HOME_FEED_RATE_LIMIT_COOLDOWN_MS = 20 * 1000;
+const HOME_FEED_MAX_RETRIES = 2;
+const HOME_FEED_RETRY_BASE_MS = 250;
+const HOME_FEED_MAX_RETRY_DELAY_MS = 1200;
+
+let cachedHomeFeed = null; // { body, bodyJson, updatedAtMs }
+let inFlightHomeFeedPromise = null;
+let rateLimitCooldownUntilMs = 0;
+
+export function resetHomeFeedCacheForTests() {
+    cachedHomeFeed = null;
+    inFlightHomeFeedPromise = null;
+    rateLimitCooldownUntilMs = 0;
+}
+
+function sleep(ms) {
+    return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function parseRetryAfterMs(headerValue) {
+    if (!headerValue) return 0;
+    const asNum = Number(headerValue);
+    if (Number.isFinite(asNum) && asNum > 0) {
+        return Math.min(HOME_FEED_MAX_RETRY_DELAY_MS, Math.round(asNum * 1000));
+    }
+    const asDate = Date.parse(String(headerValue));
+    if (Number.isFinite(asDate)) {
+        const diff = asDate - Date.now();
+        return diff > 0 ? Math.min(HOME_FEED_MAX_RETRY_DELAY_MS, diff) : 0;
+    }
+    return 0;
+}
+
+async function fetchWithRetry(url, init = {}, { maxRetries = HOME_FEED_MAX_RETRIES, baseDelayMs = HOME_FEED_RETRY_BASE_MS } = {}) {
+    let lastError = null;
+    for (let attempt = 0; attempt <= maxRetries; attempt++) {
+        try {
+            const res = await fetch(url, init);
+            if (res.ok || res.status === 404) return res;
+            const isRetryable = res.status === 429 || res.status === 502 || res.status === 503 || res.status === 504;
+            if (!isRetryable || attempt === maxRetries) {
+                return res;
+            }
+            const retryAfterMs = parseRetryAfterMs(res.headers?.get?.("retry-after"));
+            const backoffMs = Math.min(
+                HOME_FEED_MAX_RETRY_DELAY_MS,
+                retryAfterMs || (baseDelayMs * (2 ** attempt) + Math.floor(Math.random() * 120))
+            );
+            await sleep(backoffMs);
+        } catch (err) {
+            lastError = err;
+            if (attempt === maxRetries) throw err;
+            const backoffMs = Math.min(
+                HOME_FEED_MAX_RETRY_DELAY_MS,
+                baseDelayMs * (2 ** attempt) + Math.floor(Math.random() * 120)
+            );
+            await sleep(backoffMs);
+        }
+    }
+    throw lastError || new Error("Firestore request failed after retries");
+}
+
+function createHttpError(message, status) {
+    const err = new Error(message);
+    err.status = status;
+    return err;
+}
+
 const HOME_IMAGE_FIELDS = [
     "thumbUrl", "thumbnailUrl", "thumbnail", "thumb",
     "imageUrl", "coverUrl", "coverImage", "cover", "coverPhoto",
@@ -199,13 +269,13 @@ async function runHomeCollectionQuery(collectionName, publishedOnly = true) {
         limit: 1000
     };
 
-    const res = await fetch(`${REST_BASE}:runQuery?key=${encodeURIComponent(FIRESTORE_API_KEY)}`, {
+    const res = await fetchWithRetry(`${REST_BASE}:runQuery?key=${encodeURIComponent(FIRESTORE_API_KEY)}`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ structuredQuery })
     });
     if (!res.ok) {
-        throw new Error(`Firestore query failed (${res.status}) for ${collectionName}`);
+        throw createHttpError(`Firestore query failed (${res.status}) for ${collectionName}`, res.status);
     }
     const rows = await res.json();
     return (Array.isArray(rows) ? rows : [])
@@ -217,7 +287,7 @@ async function runHomeCollectionQuery(collectionName, publishedOnly = true) {
 
 async function fetchMetaDoc() {
     try {
-        const res = await fetch(`${REST_BASE}/settings/meta?key=${encodeURIComponent(FIRESTORE_API_KEY)}`);
+        const res = await fetchWithRetry(`${REST_BASE}/settings/meta?key=${encodeURIComponent(FIRESTORE_API_KEY)}`, {}, { maxRetries: 1 });
         if (res.status === 404) return { articlesVersion: 0, versionTs: 0, metaUpdatedAtMs: 0, exists: false };
         if (!res.ok) return null;
         const json = await res.json();
@@ -232,10 +302,10 @@ async function fetchMetaDoc() {
 }
 
 async function fetchCategoriesList() {
-    if (!ALLOWED_HOME_COLLECTIONS.has("categories")) return [];
+    if (!ALLOWED_HOME_COLLECTIONS.has("categories")) return null;
     try {
-        const res = await fetch(`${REST_BASE}/categories?pageSize=200&key=${encodeURIComponent(FIRESTORE_API_KEY)}`);
-        if (!res.ok) return [];
+        const res = await fetchWithRetry(`${REST_BASE}/categories?pageSize=200&key=${encodeURIComponent(FIRESTORE_API_KEY)}`, {}, { maxRetries: 1 });
+        if (!res.ok) return null;
         const json = await res.json();
         return (json.documents || []).map(doc => {
             const id = doc.name.split("/").pop();
@@ -253,15 +323,15 @@ async function fetchCategoriesList() {
             };
         }).filter(Boolean);
     } catch (_) {
-        return [];
+        return null;
     }
 }
 
 async function fetchAuthorsLean() {
-    if (!ALLOWED_HOME_COLLECTIONS.has("authors")) return [];
+    if (!ALLOWED_HOME_COLLECTIONS.has("authors")) return null;
     try {
-        const res = await fetch(`${REST_BASE}/authors?pageSize=100&key=${encodeURIComponent(FIRESTORE_API_KEY)}`);
-        if (!res.ok) return [];
+        const res = await fetchWithRetry(`${REST_BASE}/authors?pageSize=100&key=${encodeURIComponent(FIRESTORE_API_KEY)}`, {}, { maxRetries: 1 });
+        if (!res.ok) return null;
         const json = await res.json();
         return (json.documents || []).map(doc => {
             const id = doc.name.split("/").pop();
@@ -281,46 +351,218 @@ async function fetchAuthorsLean() {
             };
         }).filter(Boolean);
     } catch (_) {
-        return [];
+        return null;
     }
+}
+
+function sendJson(res, statusCode, bodyJson, cacheControl, retryAfterSeconds = 0) {
+    res.setHeader("Content-Type", "application/json; charset=utf-8");
+    res.setHeader("Cache-Control", cacheControl);
+    if (retryAfterSeconds > 0) {
+        res.setHeader("Retry-After", String(retryAfterSeconds));
+    }
+    return res.status(statusCode).send(bodyJson);
+}
+
+async function loadHomeFeedFresh() {
+    const nowMs = Date.now();
+    const staleBody = cachedHomeFeed && (nowMs - cachedHomeFeed.updatedAtMs) <= HOME_FEED_STALE_TTL_MS
+        ? cachedHomeFeed.body
+        : null;
+
+    const [articlesOutcome, booksOutcome, metaOutcome, categoriesOutcome, authorsOutcome] = await Promise.allSettled([
+        runHomeCollectionQuery("articles", true),
+        runHomeCollectionQuery("books", true),
+        fetchMetaDoc(),
+        fetchCategoriesList(),
+        fetchAuthorsLean()
+    ]);
+
+    const articlesFailed = articlesOutcome.status === "rejected";
+    const booksFailed = booksOutcome.status === "rejected";
+    const sawRateLimit =
+        (articlesFailed && articlesOutcome.reason?.status === 429) ||
+        (booksFailed && booksOutcome.reason?.status === 429);
+
+    if (sawRateLimit) {
+        rateLimitCooldownUntilMs = Date.now() + HOME_FEED_RATE_LIMIT_COOLDOWN_MS;
+    }
+
+    const failedLabels = [];
+    if (articlesFailed) failedLabels.push(`articles:${articlesOutcome.reason?.status || "err"}`);
+    if (booksFailed) failedLabels.push(`books:${booksOutcome.reason?.status || "err"}`);
+    if (failedLabels.length > 0) {
+        console.warn("[api/home-feed] Partial/upstream query issue:", failedLabels.join(", "));
+    }
+
+    // Both core collections failed — reuse stale cache or return safe fallback JSON without throwing 502 storms
+    if (articlesFailed && booksFailed) {
+        if (staleBody) {
+            const degradedBody = {
+                ...staleBody,
+                stale: true,
+                degraded: true,
+                retryAfterSeconds: Math.round(HOME_FEED_RATE_LIMIT_COOLDOWN_MS / 1000)
+            };
+            return {
+                bodyJson: JSON.stringify(degradedBody),
+                cacheControl: "public, max-age=15, s-maxage=30, stale-while-revalidate=120",
+                retryAfterSeconds: sawRateLimit ? Math.round(HOME_FEED_RATE_LIMIT_COOLDOWN_MS / 1000) : 0
+            };
+        }
+        const fallbackBody = {
+            articles: [],
+            books: [],
+            categories: (categoriesOutcome.status === "fulfilled" && Array.isArray(categoriesOutcome.value)) ? categoriesOutcome.value : [],
+            authors: (authorsOutcome.status === "fulfilled" && Array.isArray(authorsOutcome.value)) ? authorsOutcome.value : [],
+            hasFirestoreContent: false,
+            articlesLive: false,
+            booksLive: false,
+            metaVersion: (metaOutcome.status === "fulfilled" && metaOutcome.value?.articlesVersion) || 0,
+            versionTs: (metaOutcome.status === "fulfilled" && metaOutcome.value?.versionTs) || 0,
+            metaUpdatedAtMs: (metaOutcome.status === "fulfilled" && metaOutcome.value?.metaUpdatedAtMs) || 0,
+            maxUpdatedAtMs: 0,
+            degraded: true,
+            error: sawRateLimit ? "rate_limited" : "upstream_unavailable",
+            retryAfterSeconds: Math.round(HOME_FEED_RATE_LIMIT_COOLDOWN_MS / 1000)
+        };
+        return {
+            bodyJson: JSON.stringify(fallbackBody),
+            cacheControl: "public, max-age=10, s-maxage=15, stale-while-revalidate=60",
+            retryAfterSeconds: sawRateLimit ? Math.round(HOME_FEED_RATE_LIMIT_COOLDOWN_MS / 1000) : 0
+        };
+    }
+
+    const rawArticles = articlesFailed
+        ? (staleBody?.articles || [])
+        : articlesOutcome.value;
+    const rawBooks = booksFailed
+        ? (staleBody?.books || [])
+        : booksOutcome.value;
+    const meta = metaOutcome.status === "fulfilled" ? metaOutcome.value : null;
+    const categories = (categoriesOutcome.status === "fulfilled" && Array.isArray(categoriesOutcome.value))
+        ? categoriesOutcome.value
+        : (staleBody?.categories || []);
+    const authors = (authorsOutcome.status === "fulfilled" && Array.isArray(authorsOutcome.value))
+        ? authorsOutcome.value
+        : (staleBody?.authors || []);
+
+    const filtered = filterPublicCollections(rawArticles, rawBooks);
+    const maxUpdatedAtMs = filtered.articles
+        .concat(filtered.books)
+        .reduce((max, item) => Math.max(max, toTimestampMs(item.updatedAt || item.publishedAt || item.createdAt)), 0);
+
+    const isPartial = articlesFailed || booksFailed;
+    const body = {
+        articles: filtered.articles,
+        books: filtered.books,
+        categories,
+        authors,
+        hasFirestoreContent: filtered.articles.length > 0 || filtered.books.length > 0,
+        articlesLive: !articlesFailed && filtered.articles.length > 0,
+        booksLive: !booksFailed && filtered.books.length > 0,
+        metaVersion: meta?.articlesVersion ?? staleBody?.metaVersion ?? 0,
+        versionTs: meta?.versionTs ?? staleBody?.versionTs ?? 0,
+        metaUpdatedAtMs: meta?.metaUpdatedAtMs ?? staleBody?.metaUpdatedAtMs ?? 0,
+        maxUpdatedAtMs,
+        ...(isPartial ? { degraded: true, stale: true } : {})
+    };
+    const bodyJson = JSON.stringify(body);
+
+    // Only replace full cache when both core collections returned cleanly
+    if (!isPartial) {
+        cachedHomeFeed = { body, bodyJson, updatedAtMs: Date.now() };
+    } else if (!cachedHomeFeed && (filtered.articles.length > 0 || filtered.books.length > 0)) {
+        cachedHomeFeed = { body, bodyJson, updatedAtMs: Date.now() - HOME_FEED_CACHE_TTL_MS };
+    }
+
+    return {
+        bodyJson,
+        cacheControl: isPartial
+            ? "public, max-age=15, s-maxage=30, stale-while-revalidate=120"
+            : "public, max-age=30, s-maxage=60, stale-while-revalidate=300",
+        retryAfterSeconds: 0
+    };
 }
 
 export default async function handler(req, res) {
     try {
-        const [articlesRes, booksRes, meta, categories, authors] = await Promise.all([
-            runHomeCollectionQuery("articles", true),
-            runHomeCollectionQuery("books", true),
-            fetchMetaDoc(),
-            fetchCategoriesList(),
-            fetchAuthorsLean()
-        ]);
+        const nowMs = Date.now();
+        const isFresh = cachedHomeFeed && (nowMs - cachedHomeFeed.updatedAtMs) < HOME_FEED_CACHE_TTL_MS;
+        if (isFresh) {
+            return sendJson(res, 200, cachedHomeFeed.bodyJson, "public, max-age=30, s-maxage=60, stale-while-revalidate=300");
+        }
 
-        const filtered = filterPublicCollections(articlesRes, booksRes);
-        const maxUpdatedAtMs = filtered.articles
-            .concat(filtered.books)
-            .reduce((max, item) => Math.max(max, toTimestampMs(item.updatedAt || item.publishedAt || item.createdAt)), 0);
+        // During 429 cooldown, serve stale cache (or safe fallback) instead of hammering Firestore again
+        if (nowMs < rateLimitCooldownUntilMs) {
+            const retryAfterSeconds = Math.max(1, Math.ceil((rateLimitCooldownUntilMs - nowMs) / 1000));
+            if (cachedHomeFeed && (nowMs - cachedHomeFeed.updatedAtMs) <= HOME_FEED_STALE_TTL_MS) {
+                return sendJson(
+                    res,
+                    200,
+                    JSON.stringify({ ...cachedHomeFeed.body, stale: true, degraded: true, retryAfterSeconds }),
+                    "public, max-age=15, s-maxage=30, stale-while-revalidate=120",
+                    retryAfterSeconds
+                );
+            }
+            return sendJson(
+                res,
+                200,
+                JSON.stringify({
+                    articles: [],
+                    books: [],
+                    categories: [],
+                    authors: [],
+                    hasFirestoreContent: false,
+                    articlesLive: false,
+                    booksLive: false,
+                    metaVersion: 0,
+                    versionTs: 0,
+                    metaUpdatedAtMs: 0,
+                    maxUpdatedAtMs: 0,
+                    degraded: true,
+                    error: "rate_limited",
+                    retryAfterSeconds
+                }),
+                "public, max-age=10, s-maxage=15, stale-while-revalidate=60",
+                retryAfterSeconds
+            );
+        }
 
-        const body = {
-            articles: filtered.articles,
-            books: filtered.books,
-            categories,
-            authors,
-            hasFirestoreContent: filtered.articles.length > 0 || filtered.books.length > 0,
-            articlesLive: filtered.articles.length > 0,
-            booksLive: filtered.books.length > 0,
-            metaVersion: meta?.articlesVersion ?? 0,
-            versionTs: meta?.versionTs ?? 0,
-            metaUpdatedAtMs: meta?.metaUpdatedAtMs ?? 0,
-            maxUpdatedAtMs
-        };
+        if (!inFlightHomeFeedPromise) {
+            inFlightHomeFeedPromise = loadHomeFeedFresh().finally(() => {
+                inFlightHomeFeedPromise = null;
+            });
+        }
 
-        res.setHeader("Content-Type", "application/json; charset=utf-8");
-        res.setHeader("Cache-Control", "public, max-age=15, s-maxage=30, stale-while-revalidate=60");
-        return res.status(200).send(JSON.stringify(body));
+        const result = await inFlightHomeFeedPromise;
+        return sendJson(res, 200, result.bodyJson, result.cacheControl, result.retryAfterSeconds);
     } catch (error) {
-        console.error("[api/home-feed] Failed to build lean home feed:", error);
-        res.setHeader("Content-Type", "application/json; charset=utf-8");
-        res.setHeader("Cache-Control", "no-store");
-        return res.status(502).send(JSON.stringify({ error: "Failed to load home feed" }));
+        console.warn("[api/home-feed] Unexpected failure, serving safe fallback:", error?.message || error);
+        if (cachedHomeFeed) {
+            return sendJson(
+                res,
+                200,
+                JSON.stringify({ ...cachedHomeFeed.body, stale: true, degraded: true }),
+                "public, max-age=15, s-maxage=30, stale-while-revalidate=120"
+            );
+        }
+        return sendJson(
+            res,
+            200,
+            JSON.stringify({
+                articles: [],
+                books: [],
+                categories: [],
+                authors: [],
+                hasFirestoreContent: false,
+                articlesLive: false,
+                booksLive: false,
+                degraded: true,
+                error: "upstream_unavailable"
+            }),
+            "public, max-age=10, s-maxage=15"
+        );
     }
 }
+

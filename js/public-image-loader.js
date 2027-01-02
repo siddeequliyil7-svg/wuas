@@ -512,6 +512,15 @@ async function fetchHomeFeedEndpoint({ signal, versionTag = "", forceRefresh = f
         if (!contentType.includes("application/json")) return null;
         const json = await res.json();
         if (!json || !Array.isArray(json.articles) || !Array.isArray(json.books)) return null;
+        if (json.error === "rate_limited" || (json.degraded === true && json.articles.length === 0 && json.books.length === 0)) {
+            if (json.error === "rate_limited") {
+                try {
+                    const retryMs = Number(json.retryAfterSeconds) > 0 ? Number(json.retryAfterSeconds) * 1000 : 20000;
+                    markFirestoreRateLimited(retryMs, { scope: "normal" });
+                } catch (_) {}
+            }
+            return null;
+        }
         if (json.articles.length === 0 && json.books.length === 0) return null;
         return json;
     } catch (_) {
