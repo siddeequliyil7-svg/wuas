@@ -4907,8 +4907,10 @@ function formatRichContent(rawText, contentStyle = "") {
                 const caption = imgMatch[1] || "";
                 const url = imgMatch[3];
                 return `
-                    <figure class="article-image-wrap my-6">
-                        <img src="${url}" alt="${caption}" class="w-full h-auto rounded-2xl mx-auto block" loading="lazy" decoding="async">
+                    <figure class="article-image-wrap my-4 max-w-xl mx-auto">
+                        <div class="article-inline-media w-full aspect-video max-h-[220px] sm:max-h-[240px] rounded-[12px] overflow-hidden border border-slate-200/80 dark:border-white/10 bg-slate-100/80 dark:bg-slate-900/70">
+                            <img src="${url}" alt="${caption}" class="w-full h-full max-w-full object-contain object-center rounded-[12px] block" width="1200" height="675" loading="lazy" decoding="async">
+                        </div>
                         ${caption && caption !== "ചിത്രം" ? `<figcaption class="p-2 text-center text-xs text-[#8c7a6b] dark:text-[#94a3b8]">${caption}</figcaption>` : ''}
                     </figure>
                 `;

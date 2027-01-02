@@ -61,28 +61,38 @@ test('Bottom navigation bar is opaque, docked, and isolated from View all overla
     assert.ok(moreBtnMatch && moreBtnMatch[0].includes('margin-block: 0;'), 'View all button does not apply negative vertical margins');
 });
 
-test('Article cover and embedded inline images span full width cleanly without horizontal clipping', () => {
+test('Reader hero and inline body images use compact 16:9 framing matching Videos cards without edge clipping', () => {
     const css = fs.readFileSync(path.resolve(process.cwd(), 'styles.css'), 'utf-8');
     const articleHtml = fs.readFileSync(path.resolve(process.cwd(), 'article.html'), 'utf-8');
+    const appJs = fs.readFileSync(path.resolve(process.cwd(), 'app.js'), 'utf-8');
+
+    const heroWrapMatch = css.match(/#art-image-wrapper\s*\{[\s\S]*?\}/);
+    assert.ok(heroWrapMatch, '#art-image-wrapper CSS block exists');
+    assert.ok(heroWrapMatch[0].includes('aspect-ratio: 16 / 9;'), '#art-image-wrapper uses 16:9 aspect ratio');
+    assert.ok(heroWrapMatch[0].includes('max-height: 220px;'), '#art-image-wrapper caps height at 220px on mobile');
+    assert.ok(heroWrapMatch[0].includes('max-width: 36rem;'), '#art-image-wrapper centers within max-w-xl width');
+    assert.ok(heroWrapMatch[0].includes('border-radius: 16px;'), '#art-image-wrapper uses 16px rounded-2xl corners');
 
     const coverCssMatch = css.match(/\.article-cover-image\s*\{[\s\S]*?\}/);
     assert.ok(coverCssMatch, '.article-cover-image CSS block exists');
-    assert.ok(coverCssMatch[0].includes('width: 100%;'), '.article-cover-image uses width: 100%');
-    assert.ok(coverCssMatch[0].includes('max-width: 100%;'), '.article-cover-image uses max-width: 100%');
-    assert.ok(coverCssMatch[0].includes('height: auto;'), '.article-cover-image uses height: auto');
-    assert.ok(coverCssMatch[0].includes('border-radius: 12px;'), '.article-cover-image uses 12px border radius');
-    assert.ok(!coverCssMatch[0].includes('object-fit: cover'), '.article-cover-image does not crop sides');
+    assert.ok(coverCssMatch[0].includes('width: 100%;') && coverCssMatch[0].includes('height: 100%;'), '.article-cover-image fills compact 16:9 container');
+    assert.ok(coverCssMatch[0].includes('object-fit: cover;'), '.article-cover-image fills 16:9 frame cleanly');
+    assert.ok(coverCssMatch[0].includes('object-position: 50% 20%;'), '.article-cover-image defaults to upper focal crop for human/text portrait covers');
 
     const inlineCssMatch = css.match(/\.article-body img,\s*#art-content img,\s*\.article-image-wrap img,\s*\.article-img-wrap img\s*\{[\s\S]*?\}/);
     assert.ok(inlineCssMatch, 'inline article image CSS block exists');
-    assert.ok(inlineCssMatch[0].includes('width: 100% !important;'), 'inline article img fills width cleanly');
-    assert.ok(inlineCssMatch[0].includes('max-width: 100% !important;'), 'inline article img respects container width');
-    assert.ok(inlineCssMatch[0].includes('height: auto !important;'), 'inline article img preserves natural height');
+    assert.ok(inlineCssMatch[0].includes('width: 100% !important;'), 'inline article img spans width cleanly');
+    assert.ok(inlineCssMatch[0].includes('max-height: 220px !important;'), 'inline article img caps height at 220px on mobile');
+    assert.ok(inlineCssMatch[0].includes('aspect-ratio: 16 / 9;'), 'inline article img uses 16:9 ratio');
+    assert.ok(inlineCssMatch[0].includes('object-fit: contain !important;'), 'inline article img uses object-contain so people/edges are never clipped');
+    assert.ok(inlineCssMatch[0].includes('margin: 16px auto !important;'), 'inline article img maintains consistent 16px vertical spacing');
     assert.ok(inlineCssMatch[0].includes('border-radius: 12px !important;'), 'inline article img uses 12px radius');
 
-    assert.ok(articleHtml.includes('id="art-image" src="" alt="" class="article-cover-image w-full max-w-full h-auto block rounded-[12px]"'), '#art-image uses full-width responsive framing');
-    assert.ok(!articleHtml.includes('style="aspect-ratio:3/2;object-fit:contain'), 'forced 3:2 aspect-ratio crop removed');
-    assert.ok(articleHtml.includes('class="w-full max-w-full h-auto rounded-[12px] block shadow-sm"'), 'markdown inline image renders full-width without horizontal edge clipping');
+    assert.ok(articleHtml.includes('id="art-image-wrapper" class="hidden w-full max-w-xl mx-auto my-3.5 sm:my-4 aspect-video max-h-[220px] sm:max-h-[260px] rounded-2xl'), '#art-image-wrapper matches compact 16:9 card sizing');
+    assert.ok(articleHtml.includes('id="art-image" src="" alt="" class="article-cover-image w-full h-full object-cover object-top block"'), '#art-image uses object-cover object-top');
+    assert.ok(articleHtml.includes('articleImageEl.onload = () => {'), 'smart orientation focal-point detection present for portrait vs landscape hero covers');
+    assert.ok(articleHtml.includes('class="article-inline-media w-full aspect-video max-h-[220px] sm:max-h-[240px] rounded-[12px]'), 'article.html markdown inline image wraps in compact 16:9 frame');
+    assert.ok(appJs.includes('class="article-inline-media w-full aspect-video max-h-[220px] sm:max-h-[240px] rounded-[12px]'), 'app.js markdown inline image matches compact 16:9 frame');
 });
 
 test('Zero regressions across core platform safeguards', () => {

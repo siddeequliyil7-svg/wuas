@@ -153,9 +153,28 @@
             display: block !important;
             width: 100% !important;
             max-width: 100% !important;
-            height: auto !important;
-            margin: 1.5rem auto !important;
+            max-height: 220px !important;
+            aspect-ratio: 16 / 9;
+            object-fit: contain !important;
+            object-position: center center !important;
+            margin: 16px auto !important;
             border-radius: 12px !important;
+            background: rgba(241, 245, 249, 0.85);
+        }
+
+        .article-inline-media img {
+            height: 100% !important;
+            max-height: 100% !important;
+            margin: 0 !important;
+            background: transparent !important;
+        }
+
+        @media (min-width: 641px) {
+            .article-body img,
+            #art-content img,
+            .article-image-wrap img {
+                max-height: 240px !important;
+            }
         }
 
         #art-share-bar .article-share-button {
@@ -483,8 +502,8 @@
         </div>
 
         <!-- ═══════════ 3. STANDARD ARTICLE VIEW CONTAINER (NO DATE OR LOADING PLACEHOLDER) ═══════════ -->
-        <article id="standard-article-view" class="hidden space-y-3.5 sm:space-y-6 md:space-y-8 animate-fade-in">
-            <div class="space-y-2 sm:space-y-3.5">
+        <article id="standard-article-view" class="hidden space-y-3 sm:space-y-4 md:space-y-5 animate-fade-in">
+            <div class="space-y-1.5 sm:space-y-2.5">
                 <div id="art-book-badge-container" class="hidden mb-1">
                     <a id="art-book-link" href="#" class="inline-flex items-center gap-1.5 text-xs font-bold text-[#b4532c] dark:text-[#f87171] bg-[#b4532c]/10 dark:bg-[#f87171]/15 px-3 py-1 rounded-full hover:bg-[#b4532c]/20 transition shadow-2xs">
                         <span id="art-book-badge-text"></span>
@@ -494,7 +513,7 @@
                 <h1 id="art-title" class="article-title-text text-2xl sm:text-3xl md:text-4xl font-bold text-[var(--text)] dark:text-white tracking-tight leading-snug"></h1>
 
                 <!-- Author & Date Profile Bar -->
-                <div class="flex items-center gap-3 sm:gap-4 p-2.5 sm:p-4 rounded-2xl bg-white/80 dark:bg-white/5 border border-[var(--border)] dark:border-white/10 shadow-xs sm:shadow-sm my-2 sm:my-3.5">
+                <div class="flex items-center gap-3 sm:gap-4 p-2.5 sm:p-3.5 rounded-2xl bg-white/80 dark:bg-white/5 border border-[var(--border)] dark:border-white/10 shadow-xs sm:shadow-sm my-1.5 sm:my-2.5">
                     <a id="art-author-link" href="#" class="group/author inline-flex items-center gap-3 hover:opacity-95 transition cursor-pointer flex-1 touch-target-44" title="View author profile">
                         <div id="art-author-avatar" class="w-9 h-9 sm:w-11 sm:h-11 rounded-full bg-gradient-to-tr from-[#b4532c] to-[#d97706] text-white flex items-center justify-center font-bold text-sm sm:text-base shadow-sm flex-shrink-0 group-hover/author:scale-105 transition-transform overflow-hidden">
                             N
@@ -512,9 +531,9 @@
                 </div>
             </div>
 
-            <!-- Optional Article Cover Image -->
-            <div id="art-image-wrapper" class="hidden my-6 rounded-[12px] overflow-hidden border border-[var(--border)] dark:border-white/10 shadow-sm">
-                <img id="art-image" src="" alt="" class="article-cover-image w-full max-w-full h-auto block rounded-[12px]" width="1200" height="675" loading="eager" decoding="async" data-nuqtha-cover="true">
+            <!-- Compact 16:9 Featured Thumbnail (YouTube/Video Card Framing) -->
+            <div id="art-image-wrapper" class="hidden w-full max-w-xl mx-auto my-3.5 sm:my-4 aspect-video max-h-[220px] sm:max-h-[260px] rounded-2xl overflow-hidden border border-[var(--wuas-border)] dark:border-white/10 shadow-[0_2px_10px_rgba(15,23,42,0.06)] bg-slate-100/80 dark:bg-slate-900/70">
+                <img id="art-image" src="" alt="" class="article-cover-image w-full h-full object-cover object-top block" width="1280" height="720" loading="eager" decoding="async" data-nuqtha-cover="true">
             </div>
 
             <!-- Prominent Article Excerpt / Lead Intro Container -->
@@ -4477,6 +4496,10 @@
                 delete articleImageEl.dataset.nuqthaImageRetryCount;
                 delete articleImageEl.dataset.nuqthaImageRetryExhausted;
                 articleImageEl.onerror = null;
+                articleImageEl.onload = () => {
+                    const isPortrait = articleImageEl.naturalHeight > articleImageEl.naturalWidth * 1.05;
+                    articleImageEl.style.objectPosition = isPortrait ? "50% 20%" : "center center";
+                };
                 articleImageEl.hidden = false;
                 articleImageEl.loading = "eager";
                 articleImageEl.fetchPriority = "high";
@@ -4911,8 +4934,10 @@
                         const url = resolveArticleImageUrl(imgMatch[3]);
                         if (!url) return "";
                         return `
-                            <figure class="article-image-wrap my-6">
-                                <img src="${escapeHtml(url)}" alt="${escapeHtml(caption)}" class="w-full max-w-full h-auto rounded-[12px] block shadow-sm" width="1200" height="800" loading="eager" fetchpriority="high" decoding="async">
+                            <figure class="article-image-wrap my-4 max-w-xl mx-auto">
+                                <div class="article-inline-media w-full aspect-video max-h-[220px] sm:max-h-[240px] rounded-[12px] overflow-hidden border border-slate-200/80 dark:border-white/10 bg-slate-100/80 dark:bg-slate-900/70">
+                                    <img src="${escapeHtml(url)}" alt="${escapeHtml(caption)}" class="w-full h-full max-w-full object-contain object-center rounded-[12px] block" width="1200" height="675" loading="eager" fetchpriority="high" decoding="async">
+                                </div>
                                 ${caption && caption !== "ചിത്രം" ? `<figcaption class="mt-2 px-2 text-center text-xs text-[#8c7a6b] dark:text-[#94a3b8]">${escapeHtml(caption)}</figcaption>` : ''}
                             </figure>
                         `;
