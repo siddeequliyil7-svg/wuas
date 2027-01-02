@@ -617,6 +617,17 @@ export function formatDateSafe(ts, fallback = "") {
     return fallback;
 }
 
+export function normalizeContentStatus(rawStatus, fallback = "published") {
+    const clean = sanitizeString(rawStatus, 50, "").trim().toLowerCase();
+    if (clean === "draft") return "draft";
+    if (clean === "admins_only" || clean === "admin_only" || clean === "adminsonly" || clean === "admins") {
+        return "admins_only";
+    }
+    if (clean === "public" || clean === "published") return "published";
+    if (clean === "approved") return "approved";
+    return fallback;
+}
+
 /**
  * Validate and Sanitize Article Data strictly before saving to Firestore
  * Throws an Error with Malayalam explanation if critical validation fails
@@ -632,9 +643,9 @@ export function validateAndSanitizeArticleForSave(raw, options = {}) {
         throw new Error("ലേഖനത്തിന് സാധുവായ തലക്കെട്ട് (Title) നിർബന്ധമാണ് (കുറഞ്ഞത് 2 അക്ഷരങ്ങൾ).");
     }
 
-    const status = sanitizeString(raw.status, 50, "published").trim().toLowerCase();
+    const status = normalizeContentStatus(raw.status, "published");
 
-    // Published articles need a complete body; drafts may be saved while still in progress.
+    // Published and admins_only articles need a complete body; drafts may be saved while still in progress.
     const content = sanitizeString(raw.content, 500000, "");
     if (status !== "draft" && (!content || content.length < 5)) {
         throw new Error("ലേഖനത്തിന്റെ ഉള്ളടക്കം (Content) നിർബന്ധമാണ്.");
@@ -896,7 +907,7 @@ export function normalizeArticleDoc(rawDoc, docId = "") {
     const bookId = sanitizeString(rawDoc.bookId, 120, "");
     const hasOrder = rawDoc.order !== undefined && rawDoc.order !== null && rawDoc.order !== "" && !isNaN(rawDoc.order);
     const order = hasOrder ? parseInt(rawDoc.order, 10) : undefined;
-    const status = sanitizeString(rawDoc.status, 50, "published");
+    const status = normalizeContentStatus(rawDoc.status, rawDoc.visible === false ? "draft" : "published");
     const chapters = Array.isArray(rawDoc.chapters) ? rawDoc.chapters : [];
     const tags = [];
     const seenTags = new Set();

@@ -7,7 +7,7 @@
       "properties": {
         "title": { "type": "string", "maxLength": 300 },
         "slug": { "type": "string", "maxLength": 200 },
-        "status": { "type": "string", "enum": ["published", "approved", "draft"] },
+        "status": { "type": "string", "enum": ["published", "approved", "admins_only", "draft"] },
         "category": { "type": "string", "maxLength": 120 },
         "author": { "type": "string", "maxLength": 150 },
         "bookId": { "type": "string", "maxLength": 128 },

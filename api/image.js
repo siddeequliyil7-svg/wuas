@@ -283,6 +283,64 @@ async function fetchArticleDoc(identifier, preferredCollection = "") {
     return null;
 }
 
+async function isParentBookUnpublished(fields = {}, selfId = "") {
+    const parentKey = String(
+        fields.parentBookId?.stringValue ||
+        fields.bookId?.stringValue ||
+        fields.bookSlug?.stringValue ||
+        ""
+    ).trim();
+    if (!parentKey || parentKey === selfId) return false;
+    const isSafeDocId = parentKey.length <= 200 && !parentKey.includes("/") && !parentKey.includes("..");
+    if (isSafeDocId) {
+        for (const col of ["books", "articles"]) {
+            try {
+                const firestoreUrl = `https://firestore.googleapis.com/v1/projects/${FIRESTORE_PROJECT_ID}/databases/(default)/documents/${col}/${encodeURIComponent(parentKey)}?key=${FIRESTORE_API_KEY}`;
+                const response = await fetch(firestoreUrl);
+                if (response.ok) {
+                    const data = await response.json();
+                    if (data && data.fields) {
+                        return !isDocPublished(data.fields, parentKey);
+                    }
+                }
+            } catch (_) {}
+        }
+    }
+    try {
+        const cleanParentSlug = parentKey.replace(/^(?:book|story|article)[\/\\]+/gi, "").replace(/^\/+|\/+$/g, "");
+        const slugCands = Array.from(new Set([parentKey, cleanParentSlug, `book/${cleanParentSlug}`])).filter(Boolean);
+        for (const col of ["books", "articles"]) {
+            const queryUrl = `https://firestore.googleapis.com/v1/projects/${FIRESTORE_PROJECT_ID}/databases/(default)/documents:runQuery?key=${FIRESTORE_API_KEY}`;
+            const res = await fetch(queryUrl, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                    structuredQuery: {
+                        from: [{ collectionId: col }],
+                        where: {
+                            fieldFilter: {
+                                field: { fieldPath: "slug" },
+                                op: "IN",
+                                value: { arrayValue: { values: slugCands.slice(0, 10).map(s => ({ stringValue: s })) } }
+                            }
+                        },
+                        limit: 1
+                    }
+                })
+            });
+            if (res.ok) {
+                const results = await res.json();
+                const matched = Array.isArray(results) ? results.find(r => r && r.document)?.document : null;
+                if (matched && matched.fields) {
+                    const matchedId = matched.name ? matched.name.split("/").pop() : parentKey;
+                    return !isDocPublished(matched.fields, matchedId);
+                }
+            }
+        }
+    } catch (_) {}
+    return false;
+}
+
 export default async function handler(req, res) {
     let rawId = (req.query?.id || req.query?.slug || req.query?.articleId || "").trim();
     let preferredCol = (req.query?.col || "").trim();
@@ -307,6 +365,9 @@ export default async function handler(req, res) {
     try {
         const fields = await fetchArticleDoc(rawId, preferredCol);
         if (!fields) {
+            return redirectSafely(res, DEFAULT_BANNER);
+        }
+        if (await isParentBookUnpublished(fields, decodeURIComponent(rawId).trim())) {
             return redirectSafely(res, DEFAULT_BANNER);
         }
 

@@ -112,6 +112,30 @@ function isPubliclyPublished(fields = {}, docId = "") {
     });
 }
 
+async function isParentBookNonPublic(fields = {}, selfId = "") {
+    const rawParent =
+        fields?.bookId?.stringValue ||
+        fields?.parentBookId?.stringValue ||
+        fields?.bookId?.referenceValue ||
+        fields?.parentBookId?.referenceValue ||
+        fields?.book?.referenceValue ||
+        "";
+    const parentId = String(rawParent || "").split("/").pop().trim();
+    if (!parentId || parentId === selfId) return false;
+    for (const parentCol of ["books", "articles"]) {
+        try {
+            const parentUrl = `https://firestore.googleapis.com/v1/projects/${FIRESTORE_PROJECT_ID}/databases/(default)/documents/${parentCol}/${encodeURIComponent(parentId)}?key=${FIRESTORE_API_KEY}`;
+            const parentRes = await fetch(parentUrl);
+            if (!parentRes.ok) continue;
+            const parentJson = await parentRes.json();
+            if (parentJson && parentJson.fields) {
+                return !isPubliclyPublished(parentJson.fields, parentId);
+            }
+        } catch (_) {}
+    }
+    return false;
+}
+
 function slugifyText(str = "") {
     if (!str) return "";
     return String(str)
@@ -162,7 +186,10 @@ async function fetchArticle(idOrSlug, bookSlug = "", includeDrafts = false) {
                     const data = await res.json();
                     if (data && data.fields) {
                         const match = { id: cleanId, fields: data.fields, collection: col };
-                        if (isPubliclyPublished(data.fields, cleanId)) directMatch = directMatch || match;
+                        const blockedByParent = !includeDrafts && isPubliclyPublished(data.fields, cleanId)
+                            ? await isParentBookNonPublic(data.fields, cleanId)
+                            : false;
+                        if (isPubliclyPublished(data.fields, cleanId) && !blockedByParent) directMatch = directMatch || match;
                         else directDraft = directDraft || match;
                     }
                 }
@@ -220,7 +247,10 @@ async function fetchArticle(idOrSlug, bookSlug = "", includeDrafts = false) {
                 if (matched) {
                     const docId = matched.name ? matched.name.split("/").pop() : cleanId;
                     const match = { id: docId, fields: matched.fields || {}, collection: col };
-                    if (isPubliclyPublished(matched.fields || {}, docId)) slugMatch = slugMatch || match;
+                    const blockedByParent = !includeDrafts && isPubliclyPublished(matched.fields || {}, docId)
+                        ? await isParentBookNonPublic(matched.fields || {}, docId)
+                        : false;
+                    if (isPubliclyPublished(matched.fields || {}, docId) && !blockedByParent) slugMatch = slugMatch || match;
                     else slugDraft = slugDraft || match;
                 }
             }
@@ -277,7 +307,10 @@ async function fetchArticle(idOrSlug, bookSlug = "", includeDrafts = false) {
                             )
                         ) {
                             const match = { id: docId, fields, collection: col };
-                            if (isPubliclyPublished(fields, docId)) fallbackMatch = fallbackMatch || match;
+                            const blockedByParent = !includeDrafts && isPubliclyPublished(fields, docId)
+                                ? await isParentBookNonPublic(fields, docId)
+                                : false;
+                            if (isPubliclyPublished(fields, docId) && !blockedByParent) fallbackMatch = fallbackMatch || match;
                             else fallbackDraft = fallbackDraft || match;
                         }
                     }

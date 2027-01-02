@@ -62,13 +62,83 @@ export function isExcludedPublicRecord(record) {
     return false;
 }
 
+export const CONTENT_STATUSES = Object.freeze({
+    DRAFT: "draft",
+    ADMINS_ONLY: "admins_only",
+    PUBLISHED: "published"
+});
+
+export function normalizeContentStatus(rawStatus, visible = true) {
+    const clean = String(rawStatus || "").trim().toLowerCase();
+    if (clean === "public" || clean === "published") return CONTENT_STATUSES.PUBLISHED;
+    if (clean === "approved") return "approved";
+    if (clean === "admins_only" || clean === "admin_only" || clean === "adminsonly" || clean === "admins") {
+        return CONTENT_STATUSES.ADMINS_ONLY;
+    }
+    if (clean === "draft") return CONTENT_STATUSES.DRAFT;
+    if (clean) return clean;
+    return visible === false ? CONTENT_STATUSES.DRAFT : CONTENT_STATUSES.PUBLISHED;
+}
+
+export function isDraftStatus(record) {
+    if (!record || typeof record !== "object") return false;
+    return normalizeContentStatus(record.status, record.visible) === CONTENT_STATUSES.DRAFT;
+}
+
+export function isAdminOnlyStatus(record) {
+    if (!record || typeof record !== "object") return false;
+    return normalizeContentStatus(record.status, record.visible) === CONTENT_STATUSES.ADMINS_ONLY;
+}
+
+export function getStatusMeta(record) {
+    const status = typeof record === "string"
+        ? normalizeContentStatus(record)
+        : normalizeContentStatus(record?.status, record?.visible);
+    if (status === CONTENT_STATUSES.DRAFT) {
+        return {
+            status: CONTENT_STATUSES.DRAFT,
+            label: "Draft",
+            shortLabel: "Draft",
+            actionLabel: "Draft (Private)",
+            readerNotice: "Draft — Private to Admins & Editors only"
+        };
+    }
+    if (status === CONTENT_STATUSES.ADMINS_ONLY) {
+        return {
+            status: CONTENT_STATUSES.ADMINS_ONLY,
+            label: "Admins Only",
+            shortLabel: "Admins Only",
+            actionLabel: "Publish for Admins",
+            readerNotice: "Admins Only — Visible to signed-in admins only"
+        };
+    }
+    return {
+        status: status === "approved" ? "approved" : CONTENT_STATUSES.PUBLISHED,
+        label: "Public",
+        shortLabel: "Public",
+        actionLabel: "Publish for Public",
+        readerNotice: ""
+    };
+}
+
 export function isPubliclyPublished(record) {
     if (!record || typeof record !== "object") return false;
     if (isExcludedPublicRecord(record)) return false;
+    if (record.visible === false) return false;
     if (record.status !== undefined && record.status !== null && String(record.status).trim() !== "") {
-        return ["published", "approved"].includes(String(record.status).trim().toLowerCase());
+        return ["published", "approved", "public"].includes(String(record.status).trim().toLowerCase());
     }
     return record.visible !== false;
+}
+
+export function canViewerAccessRecord(record, isAdmin = false, parentBook = null) {
+    if (!record || typeof record !== "object") return false;
+    if (isExcludedPublicRecord(record)) return false;
+    if (parentBook && isExcludedPublicRecord(parentBook)) return false;
+    if (isAdmin === true) return true;
+    if (!isPubliclyPublished(record)) return false;
+    if (parentBook && !isPubliclyPublished(parentBook)) return false;
+    return true;
 }
 
 function isBookRecord(record) {

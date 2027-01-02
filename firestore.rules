@@ -17,7 +17,13 @@ service cloud.firestore {
     }
 
     function isPublished() {
-      return resource.data.get('status', '') in ['published', 'approved'];
+      return resource.data.get('status', '') in ['published', 'approved']
+        && resource.data.get('visible', true) != false;
+    }
+
+    function isValidArticleStatus(data) {
+      return !data.keys().hasAny(['status'])
+        || data.status in ['draft', 'admins_only', 'published', 'approved'];
     }
 
     function incoming() {
@@ -129,12 +135,14 @@ service cloud.firestore {
 
     match /articles/{articleId} {
       allow read: if isApprovedAdmin() || isPublished();
-      allow create, update, delete: if isApprovedAdmin();
+      allow create, update: if isApprovedAdmin() && isValidArticleStatus(incoming());
+      allow delete: if isApprovedAdmin();
 
       match /comments/{commentId} {
         function parentIsPublished() {
-          return get(/databases/$(database)/documents/articles/$(articleId))
-            .data.get('status', '') in ['published', 'approved'];
+          let parentData = get(/databases/$(database)/documents/articles/$(articleId)).data;
+          return parentData.get('status', '') in ['published', 'approved']
+            && parentData.get('visible', true) != false;
         }
 
         allow read: if isApprovedAdmin() || parentIsPublished();
@@ -150,7 +158,8 @@ service cloud.firestore {
 
     match /books/{bookId} {
       allow read: if isApprovedAdmin() || isPublished();
-      allow create, update, delete: if isApprovedAdmin();
+      allow create, update: if isApprovedAdmin() && isValidArticleStatus(incoming());
+      allow delete: if isApprovedAdmin();
     }
 
     match /video_items/{videoId} {

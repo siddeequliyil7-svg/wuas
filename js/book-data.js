@@ -7,7 +7,7 @@
 import { fetchWithRetry, firebaseConfig, getFirebaseApiKey } from "../firebase-config.js";
 import { getArticleImageUrl } from "../schema-validator.js";
 import { isPremiumBook } from "./book-notice.js";
-import { isExcludedPublicRecord, isPubliclyPublished } from "./public-status.js";
+import { canViewerAccessRecord, isExcludedPublicRecord, isPubliclyPublished } from "./public-status.js";
 import { PRIORITY_FOREGROUND, checkIsRateLimited, dedupeInFlight, markFirestoreRateLimited } from "./firestore-cache.js";
 import { FALLBACK_ARTICLES, FALLBACK_BOOKS } from "../fallback-data.js";
 
@@ -57,6 +57,7 @@ export function getBookPageLightData(book, chapterCount = 0) {
 }
 
 export function saveBookPageLightCache(book, chapterCount = 0) {
+    if (!isPubliclyPublished(book)) return null;
     const lightData = getBookPageLightData(book, chapterCount);
     if (!lightData) return null;
     try {
@@ -515,13 +516,18 @@ export async function getBookChapters(bookId, options = {}) {
         throw new Error("പുസ്തകത്തിന്റെ ഐഡി നൽകിയിട്ടില്ല (Missing bookId).");
     }
     const fallbackScope = options.includeFallback === false ? "nofb" : (options.includeFallback === true ? "fb" : "auto");
-    return dedupeInFlight(`bookChapters:${bookId}:${options.skipBookFetch ? "skip" : "full"}:${fallbackScope}`, () =>
+    const accessScope = options.includeRestricted ? "admin" : "public";
+    const authScope = options.authToken ? "auth" : "anon";
+    return dedupeInFlight(`bookChapters:${bookId}:${options.skipBookFetch ? "skip" : "full"}:${fallbackScope}:${accessScope}:${authScope}`, () =>
         runGetBookChapters(bookId, options)
     );
 }
 
 async function runGetBookChapters(bookId, options = {}) {
     const timeoutMs = options.timeoutMs || 10000;
+    const allowRestricted = Boolean(options.includeRestricted);
+    const authToken = typeof options.authToken === "string" ? options.authToken.trim() : "";
+    const authHeaders = authToken ? { Authorization: `Bearer ${authToken}` } : {};
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
 
@@ -555,7 +561,13 @@ async function runGetBookChapters(bookId, options = {}) {
                 // 1. Try books collection first
                 let bookRes = await fetchWithRetry(
                     `${FIRESTORE_REST_BASE}/books/${encodeURIComponent(bookId)}?key=${encodeURIComponent(apiKey)}&${bookMask}`,
-                    { signal: controller.signal, priority: "high", retryOn429: true, dedupeKey: `bookDoc:${bookId}` },
+                    {
+                        signal: controller.signal,
+                        ...(authToken ? { headers: authHeaders } : {}),
+                        priority: "high",
+                        retryOn429: true,
+                        dedupeKey: `bookDoc:${bookId}:${authToken ? "auth" : "pub"}`
+                    },
                     2,
                     450
                 );
@@ -563,7 +575,13 @@ async function runGetBookChapters(bookId, options = {}) {
                 if (!bookRes || !bookRes.ok) {
                     bookRes = await fetchWithRetry(
                         `${FIRESTORE_REST_BASE}/articles/${encodeURIComponent(bookId)}?key=${encodeURIComponent(apiKey)}&${bookMask}`,
-                        { signal: controller.signal, priority: "high", retryOn429: true, dedupeKey: `articleDoc:${bookId}` },
+                        {
+                            signal: controller.signal,
+                            ...(authToken ? { headers: authHeaders } : {}),
+                            priority: "high",
+                            retryOn429: true,
+                            dedupeKey: `articleDoc:${bookId}:${authToken ? "auth" : "pub"}`
+                        },
                         2,
                         450
                     );
@@ -596,6 +614,9 @@ async function runGetBookChapters(bookId, options = {}) {
 
         if (!bookDoc) {
             throw new Error("പുസ്തകം കണ്ടെത്താനായില്ല.");
+        }
+        if (!allowRestricted && !isPubliclyPublished(bookDoc) && bookDoc._isFallback !== true) {
+            throw new Error("ഈ പുസ്തകം നിലവിൽ ലഭ്യമല്ല.");
         }
 
         const chapterReferences = getEmbeddedChapterReferences(bookDoc);
@@ -682,6 +703,7 @@ async function runGetBookChapters(bookId, options = {}) {
                 const isTestRunner = typeof window !== "undefined" && Boolean(window.mocha);
                 const runSingleStructuredQuery = async (filtersSlice) => {
                     const cleanFilters = filtersSlice.map(({ _disjunctionCount, ...rest }) => rest);
+                    const includeAllStatuses = allowRestricted && Boolean(authToken);
                     const statusFilter = isTestRunner
                         ? { fieldFilter: { field: { fieldPath: "status" }, op: "EQUAL", value: { stringValue: "published" } } }
                         : {
@@ -698,27 +720,31 @@ async function runGetBookChapters(bookId, options = {}) {
                                 }
                             }
                         };
-                    const where = cleanFilters.length === 1
-                        ? {
-                            compositeFilter: {
-                                op: "AND",
-                                filters: [cleanFilters[0], statusFilter]
+                    const where = includeAllStatuses
+                        ? (cleanFilters.length === 1
+                            ? cleanFilters[0]
+                            : { compositeFilter: { op: "OR", filters: cleanFilters } })
+                        : (cleanFilters.length === 1
+                            ? {
+                                compositeFilter: {
+                                    op: "AND",
+                                    filters: [cleanFilters[0], statusFilter]
+                                }
                             }
-                        }
-                        : {
-                            compositeFilter: {
-                                op: "AND",
-                                filters: [
-                                    { compositeFilter: { op: "OR", filters: cleanFilters } },
-                                    statusFilter
-                                ]
-                            }
-                        };
+                            : {
+                                compositeFilter: {
+                                    op: "AND",
+                                    filters: [
+                                        { compositeFilter: { op: "OR", filters: cleanFilters } },
+                                        statusFilter
+                                    ]
+                                }
+                            });
                     const res = await fetchWithRetry(
                         `${FIRESTORE_REST_BASE}:runQuery?key=${encodeURIComponent(apiKey)}`,
                         {
                             method: "POST",
-                            headers: { "Content-Type": "application/json" },
+                            headers: { "Content-Type": "application/json", ...authHeaders },
                             body: JSON.stringify({
                                 structuredQuery: {
                                     select: { fields: CHAPTER_LIST_FIELDS.map(fieldPath => ({ fieldPath })) },
@@ -878,7 +904,12 @@ async function runGetBookChapters(bookId, options = {}) {
                     const apiKey = getFirebaseApiKey();
                     const fetchedDocs = await Promise.allSettled(
                         missingIds.map(id =>
-                            fetchWithRetry(`${FIRESTORE_REST_BASE}/articles/${encodeURIComponent(id)}?key=${encodeURIComponent(apiKey)}&${CHAPTER_LIST_FIELDS.map(field => `mask.fieldPaths=${encodeURIComponent(field)}`).join("&")}`, { signal: controller.signal }, 2, 250)
+                            fetchWithRetry(
+                                `${FIRESTORE_REST_BASE}/articles/${encodeURIComponent(id)}?key=${encodeURIComponent(apiKey)}&${CHAPTER_LIST_FIELDS.map(field => `mask.fieldPaths=${encodeURIComponent(field)}`).join("&")}`,
+                                { signal: controller.signal, ...(authToken ? { headers: authHeaders } : {}) },
+                                2,
+                                250
+                            )
                                 .then(r => r && r.ok ? r.json() : null)
                                 .then(j => j ? parseFirestoreRestDoc(j, id) : null)
                         )
@@ -998,6 +1029,8 @@ async function runGetBookChapters(bookId, options = {}) {
             }
         }
         chapters = deduplicated;
+
+        chapters = chapters.filter(ch => canViewerAccessRecord(ch, allowRestricted, bookDoc));
 
         // Respect canonical saved chapters array order when all references resolved cleanly;
         // otherwise sort by order / priority with Introduction ("ആമുഖം") naturally leading at index 0.

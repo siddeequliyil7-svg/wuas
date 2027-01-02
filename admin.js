@@ -140,9 +140,47 @@ const ADMIN_INLINE_IMAGE_FIELDS = [
     "imageBase64", "coverBase64", "base64", "coverPhoto", "featuredImage"
 ];
 
-function isAdminPublishedStatus(status) {
+function normalizeAdminContentStatus(status, visible = true) {
+    if (visible === false) return "draft";
     const normalized = String(status || "").trim().toLowerCase();
+    if (normalized === "draft") return "draft";
+    if (normalized === "admins_only" || normalized === "admins" || normalized === "admin_only") return "admins_only";
+    if (normalized === "public") return "published";
+    if (normalized === "published" || normalized === "approved") return normalized;
+    return "published";
+}
+
+function isAdminPublishedStatus(status) {
+    const normalized = normalizeAdminContentStatus(status);
     return normalized === "published" || normalized === "approved";
+}
+
+function getAdminStatusBadgeMeta(status) {
+    const normalized = normalizeAdminContentStatus(status);
+    if (normalized === "draft") {
+        return { value: "draft", label: "Draft", badgeClass: "admin-status-badge admin-status-badge--draft" };
+    }
+    if (normalized === "admins_only") {
+        return { value: "admins_only", label: "Admins Only", badgeClass: "admin-status-badge admin-status-badge--admins" };
+    }
+    return { value: "published", label: "Public", badgeClass: "admin-status-badge admin-status-badge--published" };
+}
+
+function getAdminStatusBadgeHtml(status, extraClass = "") {
+    const meta = getAdminStatusBadgeMeta(status);
+    return `<span class="${meta.badgeClass}${extraClass ? ` ${extraClass}` : ""}">${escapeAdminHtml(meta.label)}</span>`;
+}
+
+function buildQuickStatusSelectHtml(id, status, scope, extraAttrs = "") {
+    const normalized = normalizeAdminContentStatus(status);
+    const selectVal = normalized === "approved" ? "published" : normalized;
+    const safeId = escapeAdminHtml(id || "");
+    const safeScope = escapeAdminHtml(scope || "article");
+    return `<select data-action="quick-change-status" data-id="${safeId}" data-scope="${safeScope}" data-current-status="${escapeAdminHtml(selectVal)}" ${extraAttrs} class="admin-status-select" aria-label="Change visibility status">
+        <option value="published" ${selectVal === "published" ? "selected" : ""}>🌐 Public</option>
+        <option value="admins_only" ${selectVal === "admins_only" ? "selected" : ""}>🛡️ Admins Only</option>
+        <option value="draft" ${selectVal === "draft" ? "selected" : ""}>📝 Draft</option>
+    </select>`;
 }
 
 function stripInlineImageAliasData(docObj) {
@@ -623,7 +661,8 @@ async function syncBookChapterReferences(book, chapterEntries) {
             String(ch.title || "").trim() ||
             String(ch.content || "").trim() ||
             String(ch.audioUrl || "").trim() ||
-            ch.audioLocked === true
+            ch.audioLocked === true ||
+            (ch.status && normalizeAdminContentStatus(ch.status) !== "published")
         )) {
             cleanEntries.push({ ...ch, id: cleanId });
         } else {
@@ -818,8 +857,7 @@ let pendingInlineBase64 = "";
 let compactArticlesDisplayLimit = 20;
 
 function getAdminContentStatus(record) {
-    const status = String(record?.status || "").trim().toLowerCase();
-    return status || "published";
+    return normalizeAdminContentStatus(record?.status, record?.visible);
 }
 
 function syncContentStatusFilters(selector, dataAttribute, activeStatus) {
@@ -1561,21 +1599,29 @@ function initArticleForm() {
 
     if (form) {
         form.addEventListener("submit", e => {
-            const contentStatus = e.submitter?.value === "draft" ? "draft" : "published";
+            const contentStatus = normalizeAdminContentStatus(e.submitter?.value || "published");
             runAction(e.submitter, () => handleFormSubmit(e), {
                 event: e,
                 form,
                 loadingText: "Saving...",
                 successMsg: editingArticleId
-                    ? (contentStatus === "draft" ? "Article changes saved as draft." : "Article updated successfully.")
-                    : (contentStatus === "draft" ? "Article saved as draft." : "Article published successfully."),
+                    ? (contentStatus === "draft"
+                        ? "Article changes saved as draft."
+                        : contentStatus === "admins_only"
+                            ? "Article updated for admins only."
+                            : "Article updated and published publicly.")
+                    : (contentStatus === "draft"
+                        ? "Article saved as draft."
+                        : contentStatus === "admins_only"
+                            ? "Article published for admins only."
+                            : "Article published publicly."),
                 onTimeout() {
                     setSubmitButtonsLoading(false);
                     showGlobalStatus("Article save is taking longer than usual and may still complete. Check before retrying.", "info");
                 },
                 validate() {
                     requireAdminField(document.getElementById("art-title"), "Title", 2);
-                    if (contentStatus === "published") {
+                    if (contentStatus !== "draft") {
                         if (!editingArticleId) requireAdminField(document.getElementById("art-category"), "Category");
                         requireAdminField(document.getElementById("art-author"), "Author");
                         const videoVal = (document.getElementById("art-video-url")?.value || "").trim();
@@ -1778,7 +1824,7 @@ if (typeof window !== "undefined") {
 }
 
 async function handleFormSubmit(event) {
-    const contentStatus = event?.submitter?.value === "draft" ? "draft" : "published";
+    const contentStatus = normalizeAdminContentStatus(event?.submitter?.value || "published");
     const imageUploadFailures = [];
     setSubmitButtonsLoading(true);
 
@@ -1793,7 +1839,7 @@ async function handleFormSubmit(event) {
         const categories = await getAdminCategoryOptions();
         const selectedCategory = categories.find(category => category.slug === rawCategoryId);
         const canKeepExistingCategory = Boolean(editingArticleId && existingCategory.id);
-        if (!selectedCategory && contentStatus === "published" && !canKeepExistingCategory) {
+        if (!selectedCategory && contentStatus !== "draft" && !canKeepExistingCategory) {
             const error = new Error("Select an existing category before publishing.");
             error.field = document.getElementById("art-category");
             throw error;
@@ -1990,8 +2036,9 @@ async function handleFormSubmit(event) {
                 videoUrl: rawVideoUrl,
                 youtubeUrl: rawVideoUrl,
                 audioUrl: rawAudioUrl,
+                visible: true,
                 ...imageFields,
-                publishedAt: contentStatus === "published" ? serverTimestamp() : null,
+                publishedAt: contentStatus === "draft" ? null : serverTimestamp(),
                 updatedAt: serverTimestamp()
             };
 
@@ -2033,14 +2080,29 @@ async function handleFormSubmit(event) {
             invalidateAdminArticleCache();
             await bumpContentMetaVersion({
                 docId: editingArticleId,
-                action: contentStatus === "draft" ? "draft" : "update"
+                action: contentStatus
             });
-            showGlobalStatus(contentStatus === "draft"
-                ? "ലേഖനത്തിലെ മാറ്റങ്ങൾ ഡ്രാഫ്റ്റായി സേവ് ചെയ്തു."
-                : "ലേഖനം വിജയകരമായി പ്രസിദ്ധീകരിച്ചു! ✨", "success");
+            showGlobalStatus(
+                contentStatus === "draft"
+                    ? "ലേഖനത്തിലെ മാറ്റങ്ങൾ ഡ്രാഫ്റ്റായി സേവ് ചെയ്തു."
+                    : contentStatus === "admins_only"
+                        ? "ലേഖനം അഡ്മിനുകൾക്ക് മാത്രമായി പ്രസിദ്ധീകരിച്ചു! 🛡️"
+                        : "ലേഖനം പൊതുജനങ്ങൾക്കായി പ്രസിദ്ധീകരിച്ചു! ✨",
+                "success"
+            );
             const editTitleDisplay = document.getElementById("edit-title-display");
             if (editTitleDisplay) editTitleDisplay.textContent = sanitized.title;
-            setSubmitButtonFeedback(event?.submitter, contentStatus === "draft" ? "Saved" : "Updated");
+            const editStatusBadge = document.getElementById("edit-status-badge");
+            if (editStatusBadge) {
+                const badgeMeta = getAdminStatusBadgeMeta(contentStatus);
+                editStatusBadge.className = badgeMeta.badgeClass;
+                editStatusBadge.textContent = badgeMeta.label;
+                editStatusBadge.classList.remove("hidden");
+            }
+            setSubmitButtonFeedback(
+                event?.submitter,
+                contentStatus === "draft" ? "Saved" : (contentStatus === "admins_only" ? "Admins Only" : "Updated")
+            );
         } else {
             // CREATE NEW ARTICLE IN FIRESTORE
             const createPayload = {
@@ -2049,7 +2111,8 @@ async function handleFormSubmit(event) {
                 hasCustomExcerpt: Boolean(typedExcerpt),
                 storedExcerpt: typedExcerpt,
                 excerpt: typedExcerpt,
-                publishedAt: contentStatus === "published" ? serverTimestamp() : null,
+                visible: true,
+                publishedAt: contentStatus === "draft" ? null : serverTimestamp(),
                 createdAt: serverTimestamp(),
                 updatedAt: serverTimestamp()
             };
@@ -2068,14 +2131,22 @@ async function handleFormSubmit(event) {
             invalidateAdminArticleCache();
             await bumpContentMetaVersion({
                 docId: targetArticleId,
-                action: contentStatus === "draft" ? "draft" : "create"
+                action: contentStatus
             });
 
-            showGlobalStatus(contentStatus === "draft"
-                ? "ലേഖനം ഡ്രാഫ്റ്റായി സേവ് ചെയ്തു."
-                : "Article published successfully! (Live on WUAS) 🎉", "success");
+            showGlobalStatus(
+                contentStatus === "draft"
+                    ? "ലേഖനം ഡ്രാഫ്റ്റായി സേവ് ചെയ്തു."
+                    : contentStatus === "admins_only"
+                        ? "ലേഖനം അഡ്മിനുകൾക്ക് മാത്രമായി സേവ് ചെയ്തു (Admins Only) 🛡️"
+                        : "Article published publicly! (Live on WUAS) 🎉",
+                "success"
+            );
             resetFormFields();
-            setSubmitButtonFeedback(event?.submitter, contentStatus === "draft" ? "Saved" : "Published");
+            setSubmitButtonFeedback(
+                event?.submitter,
+                contentStatus === "draft" ? "Saved" : (contentStatus === "admins_only" ? "Admins Only" : "Published")
+            );
             articleStatusFilter = contentStatus;
             syncContentStatusFilters("[data-article-status-filter]", "articleStatusFilter", articleStatusFilter);
             switchAdminTab("published");
@@ -2106,13 +2177,15 @@ function setSubmitButtonsLoading(isLoading) {
             btn.style.removeProperty("border-color");
             btn.style.removeProperty("color");
             const isEdit = Boolean(editingArticleId);
-            const isDraft = btn.value === "draft";
-            if (isDraft) {
-                btn.innerHTML = "Save as Draft";
+            const val = btn.value;
+            if (val === "draft") {
+                btn.innerHTML = isEdit ? "Save as Draft" : "Save as Draft";
+            } else if (val === "admins_only") {
+                btn.innerHTML = `<span>Publish for Admins</span><svg class="w-4 h-4 ml-1" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"></path></svg>`;
             } else {
                 btn.innerHTML = isEdit
-                    ? `<span>Save & Publish Changes</span><svg class="w-4 h-4 ml-1.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"></path></svg>`
-                    : `<span>Publish Article</span><svg class="w-4 h-4 ml-1.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M14 5l7 7m0 0l-7 7m7-7H3"></path></svg>`;
+                    ? `<span>Update & Publish for Public</span><svg class="w-4 h-4 ml-1.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"></path></svg>`
+                    : `<span>Publish for Public</span><svg class="w-4 h-4 ml-1.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M14 5l7 7m0 0l-7 7m7-7H3"></path></svg>`;
             }
         }
     });
@@ -2250,6 +2323,8 @@ function exitEditMode() {
     if (formHeading) formHeading.textContent = "പുതിയ ലേഖനം ചേർക്കുക (New Article)";
     if (formSubheading) formSubheading.textContent = "ലേഖനത്തിന്റെ വിവരങ്ങൾ നൽകി Publish ചെയ്യുക";
     if (editNoticeBanner) editNoticeBanner.classList.add("hidden");
+    const editStatusBadge = document.getElementById("edit-status-badge");
+    if (editStatusBadge) editStatusBadge.classList.add("hidden");
 
     setSubmitButtonsLoading(false);
 }
@@ -2405,9 +2480,16 @@ window.startEditArticle = function (id) {
     const editTitleDisplay = document.getElementById("edit-title-display");
 
     if (formHeading) formHeading.textContent = "ലേഖനം എഡിറ്റ് ചെയ്യുക (Edit Article)";
-    if (formSubheading) formSubheading.textContent = "മാറ്റങ്ങൾ വരുത്തിയ ശേഷം 'Save & Update' ക്ലിക്ക് ചെയ്യുക";
+    if (formSubheading) formSubheading.textContent = "മാറ്റങ്ങൾ വരുത്തിയ ശേഷം Save Draft, Publish for Admins അല്ലെങ്കിൽ Publish for Public തിരഞ്ഞെടുക്കുക";
     if (editNoticeBanner) editNoticeBanner.classList.remove("hidden");
     if (editTitleDisplay) editTitleDisplay.textContent = art.title || "Untitled";
+    const editStatusBadge = document.getElementById("edit-status-badge");
+    if (editStatusBadge) {
+        const badgeMeta = getAdminStatusBadgeMeta(getAdminContentStatus(art));
+        editStatusBadge.className = badgeMeta.badgeClass;
+        editStatusBadge.textContent = badgeMeta.label;
+        editStatusBadge.classList.remove("hidden");
+    }
 
     setSubmitButtonsLoading(false);
 
@@ -3253,7 +3335,7 @@ window.toggleBookPremiumFields = function(checked) {
 };
 
 function restoreBookMetadataButtons() {
-    document.querySelectorAll("#publish-book-cover-btn, #save-book-draft-btn").forEach(button => {
+    document.querySelectorAll("#publish-book-cover-btn, #publish-book-admins-btn, #save-book-draft-btn").forEach(button => {
         button.disabled = false;
         if (button.dataset.defaultHtml) button.innerHTML = button.dataset.defaultHtml;
     });
@@ -3313,7 +3395,7 @@ async function handleSaveBookStep1(e) {
     const clickedButton = clickedTarget instanceof Element
         ? clickedTarget.closest("button")
         : null;
-    const contentStatus = (clickedButton || clickedTarget)?.dataset?.status === "draft" ? "draft" : "published";
+    const contentStatus = normalizeAdminContentStatus((clickedButton || clickedTarget)?.dataset?.status || "published");
 
     // Clear previous inline errors
     const titleErrEl = document.getElementById("book-title-error");
@@ -3354,7 +3436,7 @@ async function handleSaveBookStep1(e) {
         nameInput?.classList.remove("border-rose-500", "focus:border-rose-600");
     }
 
-    if (!intro && contentStatus === "published") {
+    if (!intro && contentStatus !== "draft") {
         if (introErrEl) {
             introErrEl.textContent = "ദയവായി പുസ്തകത്തിന്റെ ആമുഖം (Book Introduction) നൽകുക.";
             introErrEl.classList.remove("hidden");
@@ -3391,6 +3473,7 @@ async function handleSaveBookStep1(e) {
 
     const saveButtons = [
         document.getElementById("publish-book-cover-btn"),
+        document.getElementById("publish-book-admins-btn"),
         document.getElementById("save-book-draft-btn")
     ].filter(Boolean);
     saveButtons.forEach(button => {
@@ -3489,8 +3572,9 @@ async function handleSaveBookStep1(e) {
             priority: resolvedOrder,
             order: resolvedOrder,
             date: dateVal,
+            visible: true,
             status: contentStatus,
-            publishedAt: contentStatus === "published" ? serverTimestamp() : null,
+            publishedAt: contentStatus === "draft" ? null : serverTimestamp(),
             updatedAt: serverTimestamp()
         };
 
@@ -3530,9 +3614,9 @@ async function handleSaveBookStep1(e) {
             excerpt: intro,
             ...bookImageFields,
             date: dateVal,
-            visible: existing?.visible !== false,
+            visible: true,
             status: contentStatus,
-            publishedAt: contentStatus === "published" ? serverTimestamp() : null,
+            publishedAt: contentStatus === "draft" ? null : serverTimestamp(),
             ...(Array.isArray(existing?.chapters) ? { chapters: existing.chapters } : {}),
             updatedAt: serverTimestamp(),
         }, { merge: true });
@@ -3558,21 +3642,22 @@ async function handleSaveBookStep1(e) {
         const bookPreviewImg = document.getElementById("book-image-preview");
         if (bookPreviewImg && bookImageFields.imageUrl) bookPreviewImg.src = bookImageFields.imageUrl;
         invalidateAdminArticleCache();
-        await bumpContentMetaVersion({ docId: savedDocId, action: existing ? "update-book" : "create-book" });
+        await bumpContentMetaVersion({ docId: savedDocId, action: existing ? `book-${contentStatus}` : `create-book-${contentStatus}` });
 
+        const bookStatusMsg = contentStatus === "draft"
+            ? (existing ? `📚 '${name}' ഡ്രാഫ്റ്റായി സേവ് ചെയ്തു.` : `📚 പുതിയ പുസ്തകം '${name}' ഡ്രാഫ്റ്റായി സേവ് ചെയ്തു.`)
+            : contentStatus === "admins_only"
+                ? `🛡️ പുസ്തകം '${name}' അഡ്മിനുകൾക്ക് മാത്രമായി സേവ് ചെയ്തു (Admins Only).`
+                : (existing ? `✨ പുസ്തകം '${name}' പൊതുജനങ്ങൾക്കായി പ്രസിദ്ധീകരിച്ചു!` : `📚 പുതിയ പുസ്തകം '${name}' പൊതുജനങ്ങൾക്കായി പ്രസിദ്ധീകരിച്ചു!`);
         if (existing) {
             Object.assign(existing, payload, { updatedAt: new Date() });
             activeBookCoverDoc = existing;
-            showGlobalStatus(contentStatus === "draft"
-                ? `📚 '${name}' ഡ്രാഫ്റ്റായി സേവ് ചെയ്തു.`
-                : `✨ പുസ്തകം '${name}' വിജയകരമായി പ്രസിദ്ധീകരിച്ചു!`, "success");
+            showGlobalStatus(bookStatusMsg, "success");
         } else {
             const newBookEntry = { id: savedDocId, __adminCollection: "articles", ...payload, updatedAt: new Date() };
             currentArticlesList.unshift(newBookEntry);
             activeBookCoverDoc = newBookEntry;
-            showGlobalStatus(contentStatus === "draft"
-                ? `📚 പുതിയ പുസ്തകം '${name}' ഡ്രാഫ്റ്റായി സേവ് ചെയ്തു.`
-                : `📚 പുതിയ പുസ്തകം '${name}' വിജയകരമായി പ്രസിദ്ധീകരിച്ചു!`, "success");
+            showGlobalStatus(bookStatusMsg, "success");
         }
 
         if (existing) {
@@ -3628,6 +3713,7 @@ function initBookSwitcherAndStep1() {
     const activeSelect = document.getElementById("bm-active-book-select");
     const newBookBtn = document.getElementById("bm-new-book-btn");
     const publishBtn = document.getElementById("publish-book-cover-btn");
+    const publishAdminsBtn = document.getElementById("publish-book-admins-btn");
     const saveDraftBtn = document.getElementById("save-book-draft-btn");
 
     document.querySelectorAll("[data-book-status-filter]").forEach(button => {
@@ -3702,8 +3788,25 @@ function initBookSwitcherAndStep1() {
         publishBtn.addEventListener("click", event => runAction(publishBtn, () => handleSaveBookStep1(event), {
             event,
             loadingText: "Saving...",
-            successMsg: "Book published successfully.",
+            successMsg: "Book published for public.",
             successButtonText: "Published",
+            onTimeout() {
+                restoreBookMetadataButtons();
+                showGlobalStatus("Book save is taking longer than usual and may still complete. Check before retrying.", "info");
+            },
+            validate() {
+                requireAdminField(document.getElementById("book-meta-name"), "Book title");
+                requireAdminField(document.getElementById("book-meta-tag"), "Book category");
+                requireAdminField(document.getElementById("book-meta-intro"), "Introduction");
+            }
+        }));
+    }
+    if (publishAdminsBtn) {
+        publishAdminsBtn.addEventListener("click", event => runAction(publishAdminsBtn, () => handleSaveBookStep1(event), {
+            event,
+            loadingText: "Saving...",
+            successMsg: "Book published for admins only.",
+            successButtonText: "Admins Only",
             onTimeout() {
                 restoreBookMetadataButtons();
                 showGlobalStatus("Book save is taking longer than usual and may still complete. Check before retrying.", "info");
@@ -3833,9 +3936,12 @@ function resetBookManagerForm() {
 
     const publishBtn = document.getElementById("publish-book-cover-btn");
     if (publishBtn) {
-        publishBtn.innerHTML = `<span>സേവ് ചെയ്ത് അധ്യായങ്ങൾ ചേർക്കലിലേക്ക് കടക്കുക (Save & Continue to Step 2)</span><svg class="w-4 h-4 ml-2" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M14 5l7 7m0 0l-7 7m7-7H3"></path></svg>`;
+        publishBtn.innerHTML = `<span>Publish Book for Public</span><svg class="w-4 h-4 ml-1.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M14 5l7 7m0 0l-7 7m7-7H3"></path></svg>`;
         publishBtn.dataset.defaultHtml = publishBtn.innerHTML;
     }
+
+    const activeBookStatusBadge = document.getElementById("bm-active-book-status-badge");
+    if (activeBookStatusBadge) activeBookStatusBadge.classList.add("hidden");
 
     const wrapper = document.getElementById("bm-step2-3-wrapper");
     if (wrapper) wrapper.classList.add("hidden");
@@ -3937,7 +4043,7 @@ function selectActiveBook(bookName, bookId = "") {
     // Update Step 1 button to clarify editing active book
     const publishBtn = document.getElementById("publish-book-cover-btn");
     if (publishBtn) {
-        publishBtn.innerHTML = `<span>💾 '${activeBookName}' വിവരങ്ങൾ അപ്‌ഡേറ്റ് ചെയ്യുക (Update Book Details)</span><svg class="w-4 h-4 ml-2" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M5 13l4 4L19 7"></path></svg>`;
+        publishBtn.innerHTML = `<span>💾 '${activeBookName}' Update &amp; Publish for Public</span><svg class="w-4 h-4 ml-1.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M5 13l4 4L19 7"></path></svg>`;
         publishBtn.dataset.defaultHtml = publishBtn.innerHTML;
     }
 
@@ -3946,8 +4052,15 @@ function selectActiveBook(bookName, bookId = "") {
 
     const titleBadge = document.getElementById("bm-active-book-title-badge");
     const authorBadge = document.getElementById("bm-active-book-author-badge");
+    const activeBookStatusBadge = document.getElementById("bm-active-book-status-badge");
     if (titleBadge) titleBadge.textContent = activeBookName;
     if (authorBadge) authorBadge.textContent = activeBookAuthor || "Single Author";
+    if (activeBookStatusBadge) {
+        const badgeMeta = getAdminStatusBadgeMeta(getAdminContentStatus(bookCover));
+        activeBookStatusBadge.className = badgeMeta.badgeClass;
+        activeBookStatusBadge.textContent = badgeMeta.label;
+        activeBookStatusBadge.classList.remove("hidden");
+    }
 
     // Synchronize select dropdown
     const activeSelect = document.getElementById("bm-active-book-select");
@@ -4104,16 +4217,24 @@ function initChapterWriter() {
         });
     }
 
+    const publishAdminsBtn = document.getElementById("bm-publish-chapter-admins-btn");
+    const saveDraftBtn = document.getElementById("bm-save-chapter-draft-btn");
+    const step2ActionButtons = [saveDraftBtn, publishAdminsBtn, publishBtn].filter(Boolean);
     let isSavingChapter = false;
     let editingChapterId = null;
     const getChapterSubmitButtonHtml = () => editingChapterId
-        ? '<span>അധ്യായം അപ്‌ഡേറ്റ് ചെയ്യുക (Update Chapter)</span><svg class="w-4 h-4 ml-2" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"></path></svg>'
-        : '<span>ഈ അധ്യായം പുസ്തകത്തിലേക്ക് ചേർക്കുക (Add Chapter to Book)</span><svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M12 4v16m8-8H4"></path></svg>';
+        ? '<span>Update Chapter (Public)</span><svg class="w-4 h-4 ml-1.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"></path></svg>'
+        : '<span>Publish Chapter for Public</span><svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M12 4v16m8-8H4"></path></svg>';
     const restoreChapterSubmitButton = () => {
-        if (!publishBtn) return;
-        publishBtn.disabled = false;
-        publishBtn.innerHTML = getChapterSubmitButtonHtml();
-        publishBtn.dataset.defaultHtml = publishBtn.innerHTML;
+        step2ActionButtons.forEach(btn => {
+            btn.disabled = false;
+            if (btn === publishBtn) {
+                btn.innerHTML = getChapterSubmitButtonHtml();
+                btn.dataset.defaultHtml = btn.innerHTML;
+            } else if (btn.dataset.defaultHtml) {
+                btn.innerHTML = btn.dataset.defaultHtml;
+            }
+        });
     };
 
     function showChapterInlineMsg(text, type = "error") {
@@ -4141,12 +4262,10 @@ function initChapterWriter() {
         bmChapterImageChanged = false;
         clearChapterImagePreviewUI();
         const cancelBtn = document.getElementById("bm-cancel-edit-chapter-btn");
-        const publishBtn = document.getElementById("bm-publish-article-btn");
+        const chapterStatusBadge = document.getElementById("bm-chapter-status-badge");
+        if (chapterStatusBadge) chapterStatusBadge.classList.add("hidden");
         if (cancelBtn) cancelBtn.classList.add("hidden");
-        if (publishBtn) {
-            publishBtn.innerHTML = '<span>ഈ അധ്യായം പുസ്തകത്തിലേക്ക് ചേർക്കുക (Add Chapter to Book)</span><svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M12 4v16m8-8H4"></path></svg>';
-            publishBtn.dataset.defaultHtml = publishBtn.innerHTML;
-        }
+        restoreChapterSubmitButton();
         const excerptInput = document.getElementById("bm-art-excerpt");
         if (excerptInput) excerptInput.value = "";
         const resetColorsBtn = document.getElementById("bm-reset-colors-btn");
@@ -4249,13 +4368,17 @@ function initChapterWriter() {
             bmSelectedArticleImage = "";
         }
 
-        if (cancelBtn) cancelBtn.classList.remove("hidden");
-        if (publishBtn) {
-            publishBtn.innerHTML = '<span>അധ്യായം അപ്‌ഡേറ്റ് ചെയ്യുക (Update Chapter)</span><svg class="w-4 h-4 ml-2" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"></path></svg>';
-            publishBtn.dataset.defaultHtml = publishBtn.innerHTML;
+        const chapterStatusBadge = document.getElementById("bm-chapter-status-badge");
+        if (chapterStatusBadge) {
+            const badgeMeta = getAdminStatusBadgeMeta(getAdminContentStatus(art));
+            chapterStatusBadge.className = badgeMeta.badgeClass;
+            chapterStatusBadge.textContent = badgeMeta.label;
+            chapterStatusBadge.classList.remove("hidden");
         }
+        if (cancelBtn) cancelBtn.classList.remove("hidden");
+        restoreChapterSubmitButton();
 
-        showChapterInlineMsg(`✏️ അധ്യായം '${art.title || ''}' എഡിറ്റ് മോഡിലാണ്. മാറ്റങ്ങൾ വരുത്തിയ ശേഷം 'Update Chapter' അമർത്തുക.`, "info");
+        showChapterInlineMsg(`✏️ അധ്യായം '${art.title || ''}' എഡിറ്റ് മോഡിലാണ്. മാറ്റങ്ങൾ വരുത്തിയ ശേഷം Save Draft, Publish for Admins അല്ലെങ്കിൽ Publish for Public അമർത്തുക.`, "info");
 
         const step2El = document.getElementById("bm-step2-wrapper") || document.getElementById("bm-art-title");
         if (step2El) {
@@ -4273,6 +4396,10 @@ function initChapterWriter() {
             console.log("[ChapterWriter] Already processing save, skipping duplicate trigger");
             return;
         }
+        const clickedBtn = e?.target?.closest?.("[data-action='add-chapter-to-book']") ||
+            e?.currentTarget?.closest?.("[data-action='add-chapter-to-book']") ||
+            publishBtn;
+        const chapterStatus = normalizeAdminContentStatus(clickedBtn?.dataset?.status || "published");
 
         clearChapterInlineMsg();
 
@@ -4326,8 +4453,8 @@ function initChapterWriter() {
             return false;
         }
 
-        // Validate content
-        if (!content || content.length < 5) {
+        // Validate content (drafts can be saved before finishing full body)
+        if (chapterStatus !== "draft" && (!content || content.length < 5)) {
             showChapterInlineMsg("ദയവായി അധ്യായത്തിന്റെ പൂർണ്ണ ഉള്ളടക്കം (Chapter Content) നൽകുക (കുറഞ്ഞത് 5 അക്ഷരങ്ങൾ).", "error");
             console.error("[ChapterWriter] Chapter content validation failed: empty or too short");
             if (contentInput) {
@@ -4338,14 +4465,16 @@ function initChapterWriter() {
             return false;
         }
 
-        // 3. Disable button while saving
+        // 3. Disable buttons while saving
         isSavingChapter = true;
         const wasEditingChapter = Boolean(editingChapterId);
         const chapterImageUploadFailures = [];
-        const btn = document.getElementById("bm-publish-article-btn");
-        if (btn) {
-            btn.disabled = true;
-            btn.innerHTML = '<span class="inline-flex items-center gap-2 font-bold"><svg class="animate-spin w-4 h-4 text-white" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8H4z"></path></svg> <span>സേവ് ചെയ്യുന്നു...</span></span>';
+        step2ActionButtons.forEach(actionButton => {
+            if (!actionButton.dataset.defaultHtml) actionButton.dataset.defaultHtml = actionButton.innerHTML;
+            actionButton.disabled = true;
+        });
+        if (clickedBtn) {
+            clickedBtn.innerHTML = '<span class="inline-flex items-center gap-2 font-bold"><svg class="animate-spin w-4 h-4" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8H4z"></path></svg> <span>സേവ് ചെയ്യുന്നു...</span></span>';
         }
 
         try {
@@ -4421,8 +4550,20 @@ function initChapterWriter() {
                 const chapterOrder = existingChapter ? (existingChapter.order !== undefined ? existingChapter.order : (existingChapter.priority || 1)) : nextOrder;
                 const customChapterSlugEl = document.getElementById("bm-customSlug");
                 const customChapterSlugVal = customChapterSlugEl ? customChapterSlugEl.value.trim() : "";
-                const chapterSlug = cleanCustomPath(customChapterSlugVal, title);
+                let chapterSlug = cleanCustomPath(customChapterSlugVal, title);
                 const resolvedBookSlug = targetBookDoc.slug || targetBookDoc.bookSlug || slugifyText(targetBookDoc.bookName || targetBookDoc.title || activeBookName);
+
+                // Collision guard for existing chapters
+                const existingChaptersList = Array.isArray(targetBookDoc.chapters) ? targetBookDoc.chapters : [];
+                const isSlugConflict = existingChaptersList.some(ch => {
+                    const cid = extractChapterRefId(ch);
+                    if (editingChapterId && cid === editingChapterId) return false;
+                    const cSlug = typeof ch === "string" ? "" : (ch?.slug || slugifyText(ch?.title || ""));
+                    return cSlug === chapterSlug;
+                });
+                if (isSlugConflict && !editingChapterId) {
+                    chapterSlug = chapterSlug + "-" + Math.random().toString(36).substring(2, 6);
+                }
                 const raw = {
                     title,
                     slug: chapterSlug,
@@ -4444,8 +4585,9 @@ function initChapterWriter() {
                     bookId: activeBookId,
                     parentBookId: activeBookId,
                     bookName: targetBookDoc.bookName || targetBookDoc.title || activeBookName,
-                    status: "published",
-                    publishedAt: serverTimestamp(),
+                    status: chapterStatus,
+                    visible: true,
+                    publishedAt: chapterStatus === "draft" ? null : serverTimestamp(),
                     type: "ARTICLE",
                     isBook: false,
                     isChapter: true,
@@ -4456,17 +4598,19 @@ function initChapterWriter() {
                 const sanitized = validateAndSanitizeArticleForSave(raw);
                 Object.assign(sanitized, chapterImageFields, {
                     audioUrl: chapterAudioUrl,
-                    audioLocked: chapterAudioLocked
+                    audioLocked: chapterAudioLocked,
+                    status: chapterStatus,
+                    visible: true
                 });
                 await updateDoc(doc(db, "articles", editingChapterId), {
                     ...sanitized,
-                    publishedAt: serverTimestamp(),
+                    publishedAt: chapterStatus === "draft" ? null : serverTimestamp(),
                     updatedAt: serverTimestamp()
                 });
                 bmSelectedChapterFile = null;
                 invalidateAdminArticleCache();
                 purgePublicCaches();
-                await bumpContentMetaVersion({ docId: editingChapterId, action: "update-chapter" });
+                await bumpContentMetaVersion({ docId: editingChapterId, action: `update-chapter-${chapterStatus}` });
 
                 const updatedArt = {
                     ...(currentArticlesList.find(article => article.id === editingChapterId) || {}),
@@ -4479,7 +4623,7 @@ function initChapterWriter() {
                 if (cIndex !== -1) currentArticlesList[cIndex] = updatedArt;
                 else currentArticlesList.unshift(updatedArt);
 
-                // Sync chapter's audioUrl & audioLocked into books/articles `chapters` array
+                // Sync chapter's audioUrl, audioLocked, and status into books/articles `chapters` array
                 const existingChapters = Array.isArray(targetBookDoc.chapters) ? [...targetBookDoc.chapters] : [];
                 let updatedChapterRef = false;
                 const nextBookChapters = existingChapters.map(entry => {
@@ -4494,7 +4638,7 @@ function initChapterWriter() {
                         slug: chapterSlug,
                         order: chapterOrder,
                         priority: chapterOrder,
-                        status: "published",
+                        status: chapterStatus,
                         type: "CHAPTER",
                         isChapter: true,
                         audioUrl: chapterAudioUrl,
@@ -4508,7 +4652,7 @@ function initChapterWriter() {
                         slug: chapterSlug,
                         order: chapterOrder,
                         priority: chapterOrder,
-                        status: "published",
+                        status: chapterStatus,
                         type: "CHAPTER",
                         isChapter: true,
                         audioUrl: chapterAudioUrl,
@@ -4528,14 +4672,29 @@ function initChapterWriter() {
                 updateActiveBookOverview(currentArticlesList);
                 renderBookManagerCompactArticles(currentArticlesList, activeBookName);
 
-                showChapterInlineMsg(`✨ അധ്യായം '${title}' വിജയകരമായി അപ്‌ഡേറ്റ് ചെയ്തു!`, "success");
-                showGlobalStatus(`✨ അധ്യായം '${title}' വിജയകരമായി അപ്‌ഡേറ്റ് ചെയ്തു!`, "success");
+                const chapterUpdatedNotice = chapterStatus === "draft"
+                    ? `📝 അധ്യായം '${title}' ഡ്രാഫ്റ്റായി അപ്‌ഡേറ്റ് ചെയ്തു.`
+                    : chapterStatus === "admins_only"
+                        ? `🛡️ അധ്യായം '${title}' അഡ്മിനുകൾക്ക് മാത്രമായി അപ്‌ഡേറ്റ് ചെയ്തു.`
+                        : `✨ അധ്യായം '${title}' പൊതുജനങ്ങൾക്കായി അപ്‌ഡേറ്റ് ചെയ്തു!`;
+                showChapterInlineMsg(chapterUpdatedNotice, "success");
+                showGlobalStatus(chapterUpdatedNotice, "success");
             } else {
                 // Save new chapter as article in Firestore with bookId, order, status published, author from book
                 const customChapterSlugEl = document.getElementById("bm-customSlug");
                 const customChapterSlugVal = customChapterSlugEl ? customChapterSlugEl.value.trim() : "";
-                const chapterSlug = cleanCustomPath(customChapterSlugVal, title);
-                const bookSlug = targetBookDoc.slug || slugifyText(targetBookDoc.bookName || targetBookDoc.title || activeBookName);
+                let chapterSlug = cleanCustomPath(customChapterSlugVal, title);
+                const bookSlug = targetBookDoc.slug || targetBookDoc.bookSlug || slugifyText(targetBookDoc.bookName || targetBookDoc.title || activeBookName);
+
+                // Collision guard: check existing chapters in book
+                const existingChaptersList = Array.isArray(targetBookDoc.chapters) ? targetBookDoc.chapters : [];
+                const isSlugConflict = existingChaptersList.some(ch => {
+                    const cSlug = typeof ch === "string" ? "" : (ch?.slug || slugifyText(ch?.title || ""));
+                    return cSlug === chapterSlug;
+                });
+                if (isSlugConflict) {
+                    chapterSlug = chapterSlug + "-" + Math.random().toString(36).substring(2, 6);
+                }
                 const raw = {
                     title,
                     slug: chapterSlug,
@@ -4557,8 +4716,9 @@ function initChapterWriter() {
                     bookId: activeBookId,
                     parentBookId: activeBookId,
                     bookName: targetBookDoc.bookName || targetBookDoc.title || activeBookName,
-                    status: "published",
-                    publishedAt: serverTimestamp(),
+                    status: chapterStatus,
+                    visible: true,
+                    publishedAt: chapterStatus === "draft" ? null : serverTimestamp(),
                     type: "ARTICLE",
                     isBook: false,
                     isChapter: true,
@@ -4569,27 +4729,29 @@ function initChapterWriter() {
                 const sanitized = validateAndSanitizeArticleForSave(raw);
                 Object.assign(sanitized, chapterImageFields, {
                     audioUrl: chapterAudioUrl,
-                    audioLocked: chapterAudioLocked
+                    audioLocked: chapterAudioLocked,
+                    status: chapterStatus,
+                    visible: true
                 });
 
                 const docRef = doc(db, "articles", chapterId);
                 await setDoc(docRef, {
                     ...sanitized,
-                    publishedAt: serverTimestamp(),
+                    publishedAt: chapterStatus === "draft" ? null : serverTimestamp(),
                     createdAt: serverTimestamp(),
                     updatedAt: serverTimestamp()
                 });
                 bmSelectedChapterFile = null;
                 invalidateAdminArticleCache();
                 purgePublicCaches();
-                await bumpContentMetaVersion({ docId: docRef.id, action: "create-chapter" });
+                await bumpContentMetaVersion({ docId: docRef.id, action: `create-chapter-${chapterStatus}` });
 
                 console.log("[ChapterWriter] Chapter saved to Firestore with ID:", docRef.id);
 
                 const newArt = { id: docRef.id, ...sanitized };
                 currentArticlesList.unshift(newArt);
 
-                // Update book document's chapters array in Firestore with per-chapter audio metadata
+                // Update book document's chapters array in Firestore with per-chapter audio and visibility metadata
                 const existingChapters = Array.isArray(targetBookDoc.chapters) ? [...targetBookDoc.chapters] : [];
                 const chIdList = existingChapters.map(c => (typeof c === "string" ? c : (c?.id || c?.chapterId || c?.articleId))).filter(Boolean);
                 if (!chIdList.includes(docRef.id)) {
@@ -4599,7 +4761,7 @@ function initChapterWriter() {
                         slug: chapterSlug,
                         order: nextOrder,
                         priority: nextOrder,
-                        status: "published",
+                        status: chapterStatus,
                         type: "CHAPTER",
                         isChapter: true,
                         audioUrl: chapterAudioUrl,
@@ -4624,8 +4786,13 @@ function initChapterWriter() {
                 updateActiveBookOverview(currentArticlesList);
                 renderBookManagerCompactArticles(currentArticlesList, activeBookName);
 
-                showChapterInlineMsg(`✨ അധ്യായം '${title}' (#${nextOrder}) വിജയകരമായി ചേർത്തു!`, "success");
-                showGlobalStatus(`✨ അധ്യായം '${title}' (#${nextOrder}) വിജയകരമായി ചേർത്തു! ഘട്ടം 3-ലേക്ക് നീങ്ങി.`, "success");
+                const chapterCreatedNotice = chapterStatus === "draft"
+                    ? `📝 അധ്യായം '${title}' (#${nextOrder}) ഡ്രാഫ്റ്റായി ചേർത്തു.`
+                    : chapterStatus === "admins_only"
+                        ? `🛡️ അധ്യായം '${title}' (#${nextOrder}) അഡ്മിനുകൾക്ക് മാത്രമായി ചേർത്തു.`
+                        : `✨ അധ്യായം '${title}' (#${nextOrder}) വിജയകരമായി ചേർത്തു!`;
+                showChapterInlineMsg(chapterCreatedNotice, "success");
+                showGlobalStatus(chapterCreatedNotice, "success");
             }
             showOptionalImageUploadWarning(chapterImageUploadFailures, "Chapter");
 
@@ -4664,20 +4831,26 @@ function initChapterWriter() {
         }
     }
 
-    window.handleAddChapterToBook = event => runAction(publishBtn, () => handleAddChapterToBook(event), {
-        event,
-        loadingText: "Saving...",
-        successMsg: result => (result?.edited ? "Chapter updated successfully." : "Chapter saved successfully."),
-        successButtonText: result => (result?.edited ? "Updated" : "Saved"),
-        onTimeout() {
-            restoreChapterSubmitButton();
-            showGlobalStatus("Chapter save is taking longer than usual and may still complete. Check before retrying.", "info");
-        },
-        validate() {
-            requireAdminField(document.getElementById("bm-art-title"), "Chapter title", 2);
-            requireAdminField(document.getElementById("bm-art-content"), "Chapter content", 5);
-        }
-    });
+    window.handleAddChapterToBook = event => {
+        const activeBtn = event?.target?.closest?.("[data-action='add-chapter-to-book']") || publishBtn;
+        const btnStatus = normalizeAdminContentStatus(activeBtn?.dataset?.status || "published");
+        return runAction(activeBtn, () => handleAddChapterToBook(event), {
+            event,
+            loadingText: "Saving...",
+            successMsg: result => (result?.edited ? "Chapter updated successfully." : "Chapter saved successfully."),
+            successButtonText: result => (result?.edited ? "Updated" : (btnStatus === "admins_only" ? "Admins Only" : "Saved")),
+            onTimeout() {
+                restoreChapterSubmitButton();
+                showGlobalStatus("Chapter save is taking longer than usual and may still complete. Check before retrying.", "info");
+            },
+            validate() {
+                requireAdminField(document.getElementById("bm-art-title"), "Chapter title", 2);
+                if (btnStatus !== "draft") {
+                    requireAdminField(document.getElementById("bm-art-content"), "Chapter content", 5);
+                }
+            }
+        });
+    };
 
     const cancelEditBtn = document.getElementById("bm-cancel-edit-chapter-btn");
     if (cancelEditBtn) {
@@ -4776,6 +4949,14 @@ function renderBookChaptersReorderList(chapters) {
     listEl.innerHTML = safeChapters.map((art, idx) => {
         const chapterThumbUrl = getArticleImageUrl(art, "");
         const chStats = getItemViewStats("chapter", art.id);
+        const chapterStatus = getAdminContentStatus(art);
+        const chapterStatusBadge = getAdminStatusBadgeHtml(chapterStatus);
+        const chapterQuickSwitch = buildQuickStatusSelectHtml(
+            art.id,
+            chapterStatus,
+            "chapter",
+            `data-book-id="${escapeAdminHtml(activeBookCoverDoc?.id || "")}"`
+        );
         return `
         <div class="chapter-reorder-item flex items-center justify-between p-3 bg-white hover:bg-slate-50 border border-slate-200/90 rounded-2xl gap-3 transition cursor-grab shadow-2xs select-none flex-wrap sm:flex-nowrap" draggable="true" data-index="${idx}" data-id="${escapeAdminHtml(art.id)}">
             <div class="flex items-center gap-3 min-w-0">
@@ -4789,7 +4970,10 @@ function renderBookChaptersReorderList(chapters) {
                     <span class="w-10 h-10 rounded-lg bg-amber-50 text-amber-700 flex items-center justify-center text-sm flex-shrink-0 border border-amber-200/60">📄</span>
                 `}
                 <div class="min-w-0">
-                    <h5 class="text-xs font-bold text-[#1e1b18] truncate font-['Anek_Malayalam']">${escapeAdminHtml(art.title || '')}</h5>
+                    <div class="flex items-center gap-1.5 flex-wrap">
+                        <h5 class="text-xs font-bold text-[#1e1b18] truncate font-['Anek_Malayalam']">${escapeAdminHtml(art.title || '')}</h5>
+                        ${chapterStatusBadge}
+                    </div>
                     <p class="text-[10px] text-slate-400 font-english truncate">
                         ${escapeAdminHtml(art.author || activeBookAuthor || 'NUQTHA')} • ${escapeAdminHtml(art.date || 'Recent')}
                     </p>
@@ -4804,7 +4988,8 @@ function renderBookChaptersReorderList(chapters) {
                     ` : ''}
                 </div>
             </div>
-            <div class="flex items-center gap-1.5 flex-shrink-0">
+            <div class="flex items-center gap-1.5 flex-shrink-0 flex-wrap">
+                ${chapterQuickSwitch}
                 <button type="button" data-action="view-item-stats" data-type="chapter" data-id="${escapeAdminHtml(art.id)}" data-title="${escapeAdminHtml(art.title || '')}" class="px-2 h-7 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border border-indigo-200 flex items-center justify-center text-[11px] font-bold font-english transition cursor-pointer" title="Chapter Views &amp; Audience">📊 Views</button>
                 <button type="button" class="btn-move-up w-7 h-7 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 flex items-center justify-center text-xs font-bold transition" data-index="${idx}" title="Move Up" ${idx === 0 ? 'disabled style="opacity:0.25; cursor:not-allowed;"' : ''}>▲</button>
                 <button type="button" class="btn-move-down w-7 h-7 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 flex items-center justify-center text-xs font-bold transition" data-index="${idx}" title="Move Down" ${idx === chapters.length - 1 ? 'disabled style="opacity:0.25; cursor:not-allowed;"' : ''}>▼</button>
@@ -5069,6 +5254,7 @@ async function saveAndApplyChapterOrder(showToast = true) {
                 const resolvedAudioLocked = art.audioLocked !== undefined
                     ? Boolean(art.audioLocked === true)
                     : Boolean(existingRef?.audioLocked === true);
+                const resolvedStatus = normalizeAdminContentStatus(art.status || existingRef?.status, art.visible);
                 if (updateResult.notFound) {
                     if ((existingRef && typeof existingRef === "object") || (art.title && art.content)) {
                         return {
@@ -5086,13 +5272,13 @@ async function saveAndApplyChapterOrder(showToast = true) {
                             audioLocked: resolvedAudioLocked,
                             order: newPriority,
                             priority: newPriority,
-                            status: art.status || existingRef?.status || "published",
+                            status: resolvedStatus,
                             type: "CHAPTER",
                             isChapter: true
                         };
                     }
                 }
-                if (resolvedAudioUrl || resolvedAudioLocked || (existingRef && typeof existingRef === "object")) {
+                if (resolvedAudioUrl || resolvedAudioLocked || resolvedStatus !== "published" || (existingRef && typeof existingRef === "object")) {
                     return {
                         ...(existingRef && typeof existingRef === "object" ? existingRef : {}),
                         id: art.id,
@@ -5100,7 +5286,7 @@ async function saveAndApplyChapterOrder(showToast = true) {
                         ...(art.slug ? { slug: art.slug } : {}),
                         order: newPriority,
                         priority: newPriority,
-                        status: art.status || existingRef?.status || "published",
+                        status: resolvedStatus,
                         type: "CHAPTER",
                         isChapter: true,
                         audioUrl: resolvedAudioUrl,
@@ -5596,6 +5782,7 @@ function renderAdminBooksTab(articles) {
     const pool = Array.isArray(articles) ? articles : (currentArticlesList || []);
     const books = sortAdminBooks(dedupeAdminRecords(pool.filter(isBookCatalogRecord)));
     const publishedBooks = books.filter(book => isAdminPublishedStatus(getAdminContentStatus(book))).length;
+    const adminsOnlyBooks = books.filter(book => getAdminContentStatus(book) === "admins_only").length;
     const draftBooks = books.filter(book => getAdminContentStatus(book) === "draft").length;
 
     const totalBooks = books.length;
@@ -5603,8 +5790,10 @@ function renderAdminBooksTab(articles) {
     if (badgeEl) badgeEl.textContent = `${totalBooks} Books`;
     if (tabBadgeEl) tabBadgeEl.textContent = String(totalBooks);
     const publishedCountEl = document.getElementById("book-status-published-count");
+    const adminsOnlyCountEl = document.getElementById("book-status-adminsonly-count");
     const draftCountEl = document.getElementById("book-status-draft-count");
     if (publishedCountEl) publishedCountEl.textContent = String(publishedBooks);
+    if (adminsOnlyCountEl) adminsOnlyCountEl.textContent = String(adminsOnlyBooks);
     if (draftCountEl) draftCountEl.textContent = String(draftBooks);
     syncContentStatusFilters("[data-book-status-filter]", "bookStatusFilter", bookStatusFilter);
 
@@ -5622,7 +5811,9 @@ function renderAdminBooksTab(articles) {
             ? "പുസ്തകങ്ങൾ ഒന്നും നിലവിൽ ചേർത്തിട്ടില്ല"
             : bookStatusFilter === "draft"
                 ? "ഡ്രാഫ്റ്റ് പുസ്തകങ്ങളൊന്നും കണ്ടെത്തിയില്ല"
-                : "പ്രസിദ്ധീകരിച്ച പുസ്തകങ്ങളൊന്നും കണ്ടെത്തിയില്ല";
+                : bookStatusFilter === "admins_only"
+                    ? "അഡ്മിനുകൾക്ക് മാത്രമുള്ള പുസ്തകങ്ങളൊന്നും കണ്ടെത്തിയില്ല (No Admins Only books)"
+                    : "പ്രസിദ്ധീകരിച്ച പുസ്തകങ്ങളൊന്നും കണ്ടെത്തിയില്ല";
         gridEl.innerHTML = `
             <div class="col-span-full text-center py-12 px-4 bg-amber-50/40 rounded-2xl border-2 border-dashed border-amber-200 space-y-2">
                 <span class="text-3xl">📚</span>
@@ -5650,9 +5841,8 @@ function renderAdminBooksTab(articles) {
         const price = Number(book.price) > 0 ? Number(book.price) : (isPremium ? 49 : 0);
         const isActive = activeBookCoverDoc && (activeBookCoverDoc.id === book.id || activeBookName === bookTitle);
         const status = getAdminContentStatus(book);
-        const statusBadge = status === "draft"
-            ? `<span class="text-[9px] font-black uppercase tracking-wider text-amber-900 bg-amber-100 border border-amber-300 px-2 py-0.5 rounded-full font-english">Draft</span>`
-            : `<span class="text-[9px] font-black uppercase tracking-wider text-emerald-800 bg-emerald-100 border border-emerald-300 px-2 py-0.5 rounded-full font-english">${escapeAdminHtml(status)}</span>`;
+        const statusBadge = getAdminStatusBadgeHtml(status, "rounded-full");
+        const quickStatusSelect = buildQuickStatusSelectHtml(book.id, status, "book");
 
         return `
             <div class="p-4 bg-white rounded-2xl border-2 ${isActive ? 'border-amber-500 bg-amber-50/20 ring-2 ring-amber-200' : 'border-[#ebdccb] hover:border-amber-300'} transition shadow-xs flex flex-col justify-between gap-3">
@@ -5685,10 +5875,13 @@ function renderAdminBooksTab(articles) {
                 </div>
 
                 <div class="flex items-center justify-between pt-2.5 border-t border-[#f0e6d6] gap-2 flex-wrap">
-                    <a href="${previewUrl}" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1 text-[11px] font-bold text-blue-600 hover:underline font-english">
-                        <span>👁️ Live</span>
-                        <svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14"></path></svg>
-                    </a>
+                    <div class="flex items-center gap-2 flex-wrap">
+                        <a href="${previewUrl}" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1 text-[11px] font-bold text-blue-600 hover:underline font-english">
+                            <span>👁️ ${status === "published" ? "Live" : "Preview"}</span>
+                            <svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14"></path></svg>
+                        </a>
+                        ${quickStatusSelect}
+                    </div>
 
                     <div class="flex items-center gap-1.5 flex-wrap">
                         <button type="button" data-action="add-chapter-to-book" data-id="${safeId}" title="ഈ പുസ്തകത്തിലേക്ക് പുതിയ അധ്യായം ചേർക്കുക" class="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold transition flex items-center gap-1 shadow-xs font-['Noto_Sans_Malayalam'] cursor-pointer">
@@ -6221,11 +6414,14 @@ export function renderAdminPublishedList(items) {
     const sourceList = Array.isArray(items) ? items : (Array.isArray(currentArticlesList) ? currentArticlesList : []);
     const articles = dedupeAdminRecords(sourceList.filter(isPublishedArticle));
     const publishedCount = articles.filter(article => isAdminPublishedStatus(getAdminContentStatus(article))).length;
+    const adminsOnlyCount = articles.filter(article => getAdminContentStatus(article) === "admins_only").length;
     const draftCount = articles.filter(article => getAdminContentStatus(article) === "draft").length;
     updateArticleCounters(articles.length);
     const publishedCountEl = document.getElementById("article-status-published-count");
+    const adminsOnlyCountEl = document.getElementById("article-status-adminsonly-count");
     const draftCountEl = document.getElementById("article-status-draft-count");
     if (publishedCountEl) publishedCountEl.textContent = String(publishedCount);
+    if (adminsOnlyCountEl) adminsOnlyCountEl.textContent = String(adminsOnlyCount);
     if (draftCountEl) draftCountEl.textContent = String(draftCount);
     syncContentStatusFilters("[data-article-status-filter]", "articleStatusFilter", articleStatusFilter);
 
@@ -6253,9 +6449,11 @@ export function renderAdminPublishedList(items) {
             ? "ലേഖനങ്ങൾ ഒന്നും ചേർത്തിട്ടില്ല"
             : articleStatusFilter === "draft"
                 ? "ഡ്രാഫ്റ്റുകൾ ഒന്നും കണ്ടെത്തിയില്ല"
-                : articleStatusFilter === "published"
-                    ? "പ്രസിദ്ധീകരിച്ച ലേഖനങ്ങളൊന്നും കണ്ടെത്തിയില്ല"
-                    : "തിരയലിൽ ലേഖനങ്ങൾ ഒന്നും കണ്ടെത്തിയില്ല";
+                : articleStatusFilter === "admins_only"
+                    ? "അഡ്മിനുകൾക്ക് മാത്രമുള്ള ലേഖനങ്ങളൊന്നും കണ്ടെത്തിയില്ല (No Admins Only articles)"
+                    : articleStatusFilter === "published"
+                        ? "പ്രസിദ്ധീകരിച്ച ലേഖനങ്ങളൊന്നും കണ്ടെത്തിയില്ല"
+                        : "തിരയലിൽ ലേഖനങ്ങൾ ഒന്നും കണ്ടെത്തിയില്ല";
         listContainer.innerHTML = `
             <div class="text-center py-12 px-4 bg-white/60 dark:bg-white/5 rounded-3xl border border-[#ebdccb] dark:border-white/10 space-y-3">
                 <div class="w-12 h-12 mx-auto rounded-full bg-[#b4532c]/10 text-[#b4532c] flex items-center justify-center text-xl">📄</div>
@@ -6274,9 +6472,8 @@ export function renderAdminPublishedList(items) {
         const placementLabel = data.placement === 'CAROUSEL' ? '🎠 CAROUSEL' : data.placement === 'FEED' ? '📰 FEED' : '⚡ AUTO';
         const priorityBadge = (data.priority !== undefined && data.priority !== null) ? `P${data.priority}` : '';
         const status = getAdminContentStatus(data);
-        const statusBadge = status === "draft"
-            ? `<span class="text-[9px] font-black uppercase tracking-wider text-amber-900 bg-amber-100 border border-amber-300 px-2 py-0.5 rounded-md font-english">Draft</span>`
-            : `<span class="text-[9px] font-black uppercase tracking-wider text-emerald-800 bg-emerald-100 border border-emerald-300 px-2 py-0.5 rounded-md font-english">${escapeAdminHtml(status)}</span>`;
+        const statusBadge = getAdminStatusBadgeHtml(status);
+        const quickStatusSelect = buildQuickStatusSelectHtml(data.id, status, "article");
 
         return `
             <div class="p-4 bg-white/90 dark:bg-[#12141d]/90 rounded-2xl border border-[#ebdccb] dark:border-white/10 hover:border-[#b4532c]/60 dark:hover:border-white/20 transition shadow-sm space-y-3">
@@ -6311,9 +6508,10 @@ export function renderAdminPublishedList(items) {
                 <div class="flex items-center justify-between pt-2.5 border-t border-[#ebdccb]/60 dark:border-white/10 flex-wrap gap-2">
                     <div class="flex items-center gap-2.5 flex-wrap">
                         <a href="${getStoryUrl(data)}" target="_blank" class="inline-flex items-center gap-1 text-[11px] font-bold text-[#b4532c] hover:underline font-english">
-                            <span>Live Preview</span>
+                            <span>${status === "published" ? "Live Preview" : "Admin Preview"}</span>
                             <svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14"></path></svg>
                         </a>
+                        ${quickStatusSelect}
                         ${(() => {
                             const artStats = getItemViewStats("article", data.id);
                             return `<span class="inline-flex items-center gap-1 text-[11px] font-bold text-slate-700 dark:text-slate-200 bg-slate-100 dark:bg-white/10 border border-slate-200 dark:border-white/10 px-2.5 py-0.5 rounded-full font-english" title="Total views and unique viewers">👁️ ${artStats.totalViews} &bull; 👤 ${artStats.uniqueViewers}</span>`;
@@ -7094,6 +7292,140 @@ document.addEventListener("click", async (e) => {
             }
             break;
         }
+    }
+});
+
+async function updateContentVisibilityStatus(itemId, rawNextStatus, { scope = "article", bookId = "" } = {}) {
+    const cleanId = extractChapterRefId(itemId);
+    if (!cleanId) return;
+    const nextStatus = normalizeAdminContentStatus(rawNextStatus);
+    const statusFields = {
+        status: nextStatus,
+        visible: true,
+        publishedAt: nextStatus === "draft" ? null : serverTimestamp()
+    };
+
+    if (scope === "book") {
+        const existingBook = currentArticlesList.find(a => a.id === cleanId) ||
+            (activeBookCoverDoc?.id === cleanId ? activeBookCoverDoc : null) ||
+            { id: cleanId };
+        await updateExistingBookCopies(existingBook, statusFields);
+        const nowDate = new Date();
+        currentArticlesList.forEach(item => {
+            if (item && (item.id === cleanId || (Array.isArray(existingBook._mergedBookIds) && existingBook._mergedBookIds.includes(item.id)))) {
+                item.status = nextStatus;
+                item.visible = true;
+                item.publishedAt = nextStatus === "draft" ? null : nowDate;
+                item.updatedAt = nowDate;
+            }
+        });
+        if (activeBookCoverDoc && activeBookCoverDoc.id === cleanId) {
+            activeBookCoverDoc.status = nextStatus;
+            activeBookCoverDoc.visible = true;
+            const activeBookStatusBadge = document.getElementById("bm-active-book-status-badge");
+            if (activeBookStatusBadge) {
+                const badgeMeta = getAdminStatusBadgeMeta(nextStatus);
+                activeBookStatusBadge.className = badgeMeta.badgeClass;
+                activeBookStatusBadge.textContent = badgeMeta.label;
+                activeBookStatusBadge.classList.remove("hidden");
+            }
+        }
+    } else {
+        const updateRes = await safeUpdateArticleDocIfExists(cleanId, {
+            ...statusFields,
+            updatedAt: serverTimestamp()
+        });
+        const nowDate = new Date();
+        currentArticlesList.forEach(item => {
+            if (item && item.id === cleanId) {
+                item.status = nextStatus;
+                item.visible = true;
+                item.publishedAt = nextStatus === "draft" ? null : nowDate;
+                item.updatedAt = nowDate;
+            }
+        });
+        activeBookChapters.forEach(ch => {
+            if (ch && ch.id === cleanId) {
+                ch.status = nextStatus;
+                ch.visible = true;
+            }
+        });
+        if (scope === "chapter" || bookId) {
+            const parentBook = (bookId
+                ? currentArticlesList.find(a => a.id === bookId && isMainBook(a))
+                : null) ||
+                (activeBookCoverDoc?.id ? activeBookCoverDoc : null) ||
+                currentArticlesList.find(b => isMainBook(b) && Array.isArray(b.chapters) && b.chapters.some(ch => extractChapterRefId(ch) === cleanId));
+            if (parentBook && parentBook.id) {
+                const chObj = currentArticlesList.find(a => a.id === cleanId) || activeBookChapters.find(c => c.id === cleanId) || {};
+                const currentRefs = Array.isArray(parentBook.chapters) ? [...parentBook.chapters] : [];
+                let foundRef = false;
+                const nextRefs = currentRefs.map(entry => {
+                    const entryId = extractChapterRefId(entry);
+                    if (entryId !== cleanId) return entry;
+                    foundRef = true;
+                    const baseObj = (entry && typeof entry === "object") ? { ...entry } : { id: cleanId };
+                    return {
+                        ...baseObj,
+                        id: cleanId,
+                        ...(chObj.title ? { title: chObj.title } : {}),
+                        ...(chObj.slug ? { slug: chObj.slug } : {}),
+                        status: nextStatus,
+                        type: "CHAPTER",
+                        isChapter: true
+                    };
+                });
+                if (!foundRef && updateRes.notFound) {
+                    nextRefs.push({
+                        id: cleanId,
+                        ...(chObj.title ? { title: chObj.title } : {}),
+                        status: nextStatus,
+                        type: "CHAPTER",
+                        isChapter: true
+                    });
+                }
+                parentBook.chapters = nextRefs;
+                await syncBookChapterReferences(parentBook, nextRefs);
+                if (activeBookCoverDoc && activeBookCoverDoc.id === parentBook.id) {
+                    activeBookCoverDoc.chapters = nextRefs;
+                }
+            }
+        }
+    }
+
+    invalidateAdminArticleCache();
+    purgePublicCaches();
+    await bumpContentMetaVersion({ docId: cleanId, action: `visibility-${nextStatus}` });
+
+    updateActiveBookOverview(currentArticlesList);
+    renderAdminBooksTab(currentArticlesList);
+    renderAdminPublishedList(currentArticlesList);
+    if (Array.isArray(activeBookChapters) && activeBookChapters.length > 0) {
+        renderBookChaptersReorderList(activeBookChapters);
+    }
+    const label = getAdminStatusBadgeMeta(nextStatus).label;
+    showGlobalStatus(`Visibility updated to "${label}".`, "success");
+}
+window.updateContentVisibilityStatus = updateContentVisibilityStatus;
+
+document.addEventListener("change", async (e) => {
+    const selectEl = e.target?.closest?.("select[data-action='quick-change-status']");
+    if (!selectEl) return;
+    const itemId = selectEl.dataset.id || "";
+    const scope = selectEl.dataset.scope || "article";
+    const bookId = selectEl.dataset.bookId || "";
+    const prevStatus = selectEl.dataset.currentStatus || "published";
+    const nextStatus = selectEl.value;
+    selectEl.disabled = true;
+    try {
+        await updateContentVisibilityStatus(itemId, nextStatus, { scope, bookId });
+        selectEl.dataset.currentStatus = normalizeAdminContentStatus(nextStatus);
+    } catch (err) {
+        selectEl.value = prevStatus;
+        console.error("[Visibility] Quick switch failed:", err);
+        showGlobalStatus(getAdminWriteErrorMessage(err, "Visibility update"), "error");
+    } finally {
+        selectEl.disabled = false;
     }
 });
 

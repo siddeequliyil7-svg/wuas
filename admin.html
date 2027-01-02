@@ -298,12 +298,13 @@
 
                     <!-- Edit Mode Notice Banner -->
                     <div id="edit-notice-banner" class="hidden p-4 bg-amber-50 border-2 border-amber-300 rounded-2xl flex items-center justify-between gap-3 animate-in fade-in">
-                        <div class="flex items-center gap-2.5 text-xs text-amber-900 font-bold">
+                        <div class="flex items-center gap-2.5 text-xs text-amber-900 font-bold flex-wrap">
                             <span class="text-base">✏️</span>
                             <div>
                                 <span>എഡിറ്റ് മോഡ് സജീവം: </span>
                                 <span id="edit-title-display" class="font-black text-[#b4532c]">...</span>
                             </div>
+                            <span id="edit-status-badge" class="admin-status-badge admin-status-badge--published hidden">Public</span>
                         </div>
                         <button type="button" id="cancel-edit-btn" class="text-xs font-bold text-rose-600 hover:text-rose-700 bg-white hover:bg-rose-50 px-3 py-1.5 rounded-xl border border-rose-300 transition font-english flex-shrink-0">
                             ✕ Cancel Edit
@@ -693,19 +694,24 @@
                     </div>
 
                     <!-- Bottom Action Controls on Tab 1 -->
-                    <div class="pt-4 border-t border-[#f0e6d6] flex flex-col sm:flex-row items-center justify-between gap-3">
-                        <button type="button" data-switch-tab="book" class="w-full sm:w-auto px-5 py-3.5 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-300 font-bold text-xs flex items-center justify-center gap-2 transition">
+                    <div class="pt-4 border-t border-[#f0e6d6] flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-3">
+                        <button type="button" data-switch-tab="book" class="w-full lg:w-auto px-5 py-3.5 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-300 font-bold text-xs flex items-center justify-center gap-2 transition">
                             <span>Next: Books Manager</span>
                             <span>&rarr;</span>
                         </button>
 
-                        <button type="submit" name="content-status" value="published" class="submit-article-btn w-full sm:w-auto px-7 py-3.5 bg-[#b4532c] hover:bg-[#923e1b] text-white rounded-xl font-bold uppercase tracking-wider text-xs font-english transition shadow-lg flex items-center justify-center gap-2">
-                            <span>Publish Article</span>
-                            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M14 5l7 7m0 0l-7 7m7-7H3"></path></svg>
-                        </button>
-                        <button type="submit" name="content-status" value="draft" formnovalidate class="submit-article-btn w-full sm:w-auto px-7 py-3.5 bg-white hover:bg-amber-50 text-amber-900 border border-amber-300 rounded-xl font-bold uppercase tracking-wider text-xs font-english transition flex items-center justify-center gap-2">
-                            Save as Draft
-                        </button>
+                        <div class="flex flex-col sm:flex-row items-stretch sm:items-center justify-end gap-2.5">
+                            <button type="submit" name="content-status" value="draft" formnovalidate class="submit-article-btn w-full sm:w-auto px-5 py-3.5 bg-white hover:bg-amber-50 text-amber-900 border border-amber-300 rounded-xl font-bold uppercase tracking-wider text-xs font-english transition flex items-center justify-center gap-2">
+                                Save as Draft
+                            </button>
+                            <button type="submit" name="content-status" value="admins_only" class="submit-article-btn w-full sm:w-auto px-5 py-3.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl font-bold uppercase tracking-wider text-xs font-english transition shadow-md flex items-center justify-center gap-2">
+                                Publish for Admins
+                            </button>
+                            <button type="submit" name="content-status" value="published" class="submit-article-btn w-full sm:w-auto px-6 py-3.5 bg-[#b4532c] hover:bg-[#923e1b] text-white rounded-xl font-bold uppercase tracking-wider text-xs font-english transition shadow-lg flex items-center justify-center gap-2">
+                                <span>Publish for Public</span>
+                                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M14 5l7 7m0 0l-7 7m7-7H3"></path></svg>
+                            </button>
+                        </div>
                     </div>
 
                 </div>
@@ -759,6 +765,7 @@
 
                     <div class="flex flex-wrap gap-2" role="group" aria-label="Filter books by publication status">
                         <button type="button" class="admin-content-status-filter active" data-book-status-filter="published" aria-pressed="true">Published <span id="book-status-published-count" class="admin-content-status-count">0</span></button>
+                        <button type="button" class="admin-content-status-filter" data-book-status-filter="admins_only" aria-pressed="false">Admins Only <span id="book-status-adminsonly-count" class="admin-content-status-count">0</span></button>
                         <button type="button" class="admin-content-status-filter" data-book-status-filter="draft" aria-pressed="false">Drafts <span id="book-status-draft-count" class="admin-content-status-count">0</span></button>
                         <button type="button" class="admin-content-status-filter" data-book-status-filter="all" aria-pressed="false">All</button>
                     </div>
@@ -945,13 +952,16 @@
                             </div>
                         </div>
 
-                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                        <button type="button" id="publish-book-cover-btn" data-status="published" class="w-full py-3.5 bg-blue-600 hover:bg-blue-700 text-white rounded-2xl font-bold uppercase tracking-widest text-xs shadow-md shadow-blue-500/20 transition flex items-center justify-center gap-2">
-                            <span>സേവ് ചെയ്ത് അധ്യായങ്ങൾ ചേർക്കലിലേക്ക് കടക്കുക (Save & Continue to Step 2)</span>
-                            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M14 5l7 7m0 0l-7 7m7-7H3"></path></svg>
-                        </button>
+                        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
                         <button type="button" id="save-book-draft-btn" data-status="draft" class="w-full py-3.5 bg-white hover:bg-amber-50 text-amber-900 border border-amber-300 rounded-2xl font-bold uppercase tracking-widest text-xs transition flex items-center justify-center gap-2">
                             Save as Draft
+                        </button>
+                        <button type="button" id="publish-book-admins-btn" data-status="admins_only" class="w-full py-3.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-2xl font-bold uppercase tracking-widest text-xs shadow-md shadow-indigo-500/20 transition flex items-center justify-center gap-2">
+                            <span>Publish for Admins</span>
+                        </button>
+                        <button type="button" id="publish-book-cover-btn" data-status="published" class="w-full py-3.5 bg-blue-600 hover:bg-blue-700 text-white rounded-2xl font-bold uppercase tracking-widest text-xs shadow-md shadow-blue-500/20 transition flex items-center justify-center gap-2">
+                            <span>Publish for Public & Continue</span>
+                            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M14 5l7 7m0 0l-7 7m7-7H3"></path></svg>
                         </button>
                         </div>
                     </div>
@@ -961,16 +971,19 @@
 
                         <!-- Active Book Status Banner -->
                         <div class="p-4 rounded-2xl bg-emerald-50 border border-emerald-200 flex items-center justify-between flex-wrap gap-2">
-                            <div class="flex items-center gap-2.5">
+                            <div class="flex items-center gap-2.5 flex-wrap">
                                 <span class="w-2.5 h-2.5 rounded-full bg-emerald-600 animate-pulse"></span>
                                 <span class="text-xs font-bold text-emerald-950 font-['Noto_Sans_Malayalam']">
                                     പ്രവർത്തിക്കുന്ന പുസ്തകം: <strong id="bm-active-book-title-badge" class="font-black text-emerald-900">...</strong>
                                 </span>
                                 <span class="text-xs text-emerald-700">| രചയിതാവ്: <strong id="bm-active-book-author-badge" class="text-emerald-900">...</strong></span>
                             </div>
-                            <span class="text-[10px] font-bold uppercase tracking-wider bg-emerald-200/80 text-emerald-900 px-2.5 py-1 rounded-full font-english">
-                                Single Author Book
-                            </span>
+                            <div class="flex items-center gap-2">
+                                <span id="bm-active-book-status-badge" class="admin-status-badge admin-status-badge--published hidden">Public</span>
+                                <span class="text-[10px] font-bold uppercase tracking-wider bg-emerald-200/80 text-emerald-900 px-2.5 py-1 rounded-full font-english">
+                                    Single Author Book
+                                </span>
+                            </div>
                         </div>
 
                         <!-- ═══════════ STEP 2: ARTICLE / CHAPTER CREATION (NO AUTHOR FIELD!) ═══════════ -->
@@ -983,9 +996,12 @@
                                         <p class="text-[11px] text-emerald-800">രചയിതാവിന്റെ പേര് പുസ്തകത്തിൽ നിന്ന് സ്വയം എടുക്കും (No author input needed)</p>
                                     </div>
                                 </div>
-                                <span class="px-3 py-1 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-bold uppercase tracking-wider font-english">
-                                    Chapter Writer
-                                </span>
+                                <div class="flex items-center gap-2">
+                                    <span id="bm-chapter-status-badge" class="admin-status-badge admin-status-badge--published hidden">Public</span>
+                                    <span class="px-3 py-1 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-bold uppercase tracking-wider font-english">
+                                        Chapter Writer
+                                    </span>
+                                </div>
                             </div>
 
                             <div class="space-y-4">
@@ -1240,11 +1256,16 @@
                                 <!-- Inline Feedback Message -->
                                 <div id="bm-chapter-msg" class="hidden p-3 rounded-xl text-xs font-bold text-center mb-3"></div>
 
-                                <!-- Publish Button -->
-                                <!-- Publish Button & Cancel Edit Button -->
-                                <div class="flex items-center gap-2">
-                                    <button type="button" id="bm-publish-article-btn" data-action="add-chapter-to-book" class="flex-1 py-3.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-2xl font-bold uppercase tracking-wider text-xs shadow-md shadow-emerald-600/20 transition flex items-center justify-center gap-2 cursor-pointer">
-                                        <span>ഈ അധ്യായം പുസ്തകത്തിലേക്ക് ചേർക്കുക (Add Chapter to Book)</span>
+                                <!-- Publish / Visibility Buttons & Cancel Edit Button -->
+                                <div class="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+                                    <button type="button" id="bm-save-chapter-draft-btn" data-action="add-chapter-to-book" data-status="draft" class="sm:w-auto px-5 py-3.5 bg-white hover:bg-amber-50 text-amber-900 border border-amber-300 rounded-2xl font-bold uppercase tracking-wider text-xs transition flex items-center justify-center gap-1.5 cursor-pointer">
+                                        <span>Save Draft</span>
+                                    </button>
+                                    <button type="button" id="bm-publish-chapter-admins-btn" data-action="add-chapter-to-book" data-status="admins_only" class="sm:w-auto px-5 py-3.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-2xl font-bold uppercase tracking-wider text-xs shadow-md shadow-indigo-600/20 transition flex items-center justify-center gap-1.5 cursor-pointer">
+                                        <span>Publish for Admins</span>
+                                    </button>
+                                    <button type="button" id="bm-publish-article-btn" data-action="add-chapter-to-book" data-status="published" class="flex-1 py-3.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-2xl font-bold uppercase tracking-wider text-xs shadow-md shadow-emerald-600/20 transition flex items-center justify-center gap-2 cursor-pointer">
+                                        <span>Publish Chapter for Public</span>
                                         <svg class="w-4 h-4 ml-1" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M12 4v16m8-8H4"></path></svg>
                                     </button>
                                     <button type="button" id="bm-cancel-edit-chapter-btn" class="hidden px-5 py-3.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-2xl font-bold text-xs transition cursor-pointer flex-shrink-0">
@@ -1619,6 +1640,7 @@
 
                 <div class="flex flex-wrap gap-2" role="group" aria-label="Filter articles by publication status">
                     <button type="button" class="admin-content-status-filter active" data-article-status-filter="published" aria-pressed="true">Published <span id="article-status-published-count" class="admin-content-status-count">0</span></button>
+                    <button type="button" class="admin-content-status-filter" data-article-status-filter="admins_only" aria-pressed="false">Admins Only <span id="article-status-adminsonly-count" class="admin-content-status-count">0</span></button>
                     <button type="button" class="admin-content-status-filter" data-article-status-filter="draft" aria-pressed="false">Drafts <span id="article-status-draft-count" class="admin-content-status-count">0</span></button>
                     <button type="button" class="admin-content-status-filter" data-article-status-filter="all" aria-pressed="false">All</button>
                 </div>

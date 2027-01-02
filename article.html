@@ -107,7 +107,7 @@
         #art-content p,
         .reading-p {
             margin: 0 0 1.15em !important;
-            line-height: 1.8 !important;
+            line-height: var(--article-line-height, 1.8) !important;
             font-size: var(--article-font-size, 18px);
             color: var(--text, #1e1b18);
             font-family: 'Anek Malayalam', sans-serif !important;
@@ -116,7 +116,8 @@
         }
         .article-title-text {
             font-family: 'Anek Malayalam', sans-serif;
-            line-height: 1.32;
+            font-size: var(--article-title-size, clamp(24px, 2.8vw, 38px));
+            line-height: 1.3;
         }
         .dark-mode .article-body p,
         html.dark .article-body p,
@@ -142,7 +143,8 @@
         }
 
         .wuas-inline-fs {
-            line-height: 1.65;
+            line-height: inherit;
+            display: inline;
         }
 
         .article-body img,
@@ -686,7 +688,8 @@
         import { getAuthorsMap, getAuthorPhoto, slugifyAuthor, safeDecodeParam } from "/js/author-service.js";
         import { categoryUrl, categoryTag } from "/js/category-link.js";
         import { getArticleCategoryId, getCachedCategoryName, getCategories } from "/js/category-store.js";
-        import { filterPublicCollections, isExcludedPublicRecord, isPubliclyPublished } from "/js/public-status.js";
+        import { filterPublicCollections, canViewerAccessRecord, getStatusMeta, isExcludedPublicRecord, isPubliclyPublished } from "/js/public-status.js";
+        import { APPROVED_ADMIN_EMAILS, loadFirebaseAuth } from "/js/auth-system.js";
         import { trackReadingActivity, trackContentView } from "/js/analytics-tracker.js";
         import { fetchContentMetaVersion, fetchPublicCollections, getDeferredImageAttributes, installLazyFirestoreImages, scanImages, waitForContainerImages } from "/js/public-image-loader.js";
         import { isBookPurchased, isUserUnlockedForBook, isUserAdmin, isAppInstalledConfirmed, showPaywallModal, getDevicePlatform } from "/js/paywall-service.js";
@@ -717,6 +720,100 @@
         initInstall();
         void syncReadingBg();
         installLazyFirestoreImages();
+
+        const APPROVED_ADMIN_EMAIL_SET = new Set(
+            (Array.isArray(APPROVED_ADMIN_EMAILS) ? APPROVED_ADMIN_EMAILS : [])
+                .map(email => String(email || "").trim().toLowerCase())
+                .filter(Boolean)
+        );
+
+        async function resolveReaderAdminSession({ waitForAuth = false } = {}) {
+            try {
+                const { auth, onAuthStateChanged } = await loadFirebaseAuth();
+                let user = auth?.currentUser || null;
+                if (!user && waitForAuth && typeof onAuthStateChanged === "function") {
+                    user = await new Promise((resolve) => {
+                        let settled = false;
+                        let unsubscribe = null;
+                        const done = (val) => {
+                            if (settled) return;
+                            settled = true;
+                            if (typeof unsubscribe === "function") {
+                                try { unsubscribe(); } catch (_) {}
+                            }
+                            resolve(val || null);
+                        };
+                        const timer = setTimeout(() => done(auth?.currentUser || null), 1800);
+                        unsubscribe = onAuthStateChanged(auth, (u) => {
+                            clearTimeout(timer);
+                            done(u);
+                        });
+                    });
+                }
+                const email = String(user?.email || "").trim().toLowerCase();
+                if (!user || user.emailVerified !== true || !APPROVED_ADMIN_EMAIL_SET.has(email)) {
+                    return { isAdmin: false, idToken: "", email: "" };
+                }
+                const idToken = await user.getIdToken().catch(() => "");
+                return { isAdmin: Boolean(idToken), idToken, email };
+            } catch (_) {
+                return { isAdmin: false, idToken: "", email: "" };
+            }
+        }
+
+        function buildAdminVisibilityBannerHtml(record, parentBook = null) {
+            const recordPublic = !record || isPubliclyPublished(record);
+            const parentPublic = !parentBook || isPubliclyPublished(parentBook);
+            if (recordPublic && parentPublic) return "";
+            const target = !recordPublic ? record : parentBook;
+            const meta = getStatusMeta(target);
+            const isAdminsOnly = meta.status === "admins_only";
+            const modifier = isAdminsOnly ? "wuas-preview-banner--admins" : "wuas-preview-banner--draft";
+            const badgeText = isAdminsOnly ? "ADMINS ONLY" : "DRAFT";
+            const detailText = (recordPublic && !parentPublic)
+                ? `Parent book is ${meta.label} — hidden from public readers.`
+                : (isAdminsOnly
+                    ? "Visible only to signed-in admins & staff. Hidden from public readers."
+                    : "Private draft preview — hidden from public readers.");
+            return `
+                <div id="reader-admin-preview-banner" class="wuas-preview-banner ${modifier} mb-4" role="status">
+                    <span class="wuas-preview-banner__badge">${escapeHtml(badgeText)}</span>
+                    <span class="wuas-preview-banner__text">${escapeHtml(detailText)}</span>
+                </div>
+            `;
+        }
+
+        async function resolveReaderParentBook(record, allArticles = [], signal = undefined, options = {}) {
+            if (!record || isBookEntity(record) || isBookEditionDoc(record)) return null;
+            const parentRef = record.bookId || record.parentBookId || record.book;
+            const parentRefId = (parentRef && typeof parentRef === "object")
+                ? (parentRef.id || parentRef.bookId || parentRef.docId || parentRef.reference || parentRef.ref || parentRef.path || "")
+                : String(parentRef || "");
+            const parentId = String(parentRefId || "").split("/").pop().trim();
+            const pool = Array.isArray(allArticles) ? allArticles : [];
+            let parentBook = pool.find(a =>
+                (isBookEntity(a) || isBookEditionDoc(a)) && (
+                    (parentId && a.id === parentId) ||
+                    isArticleInBook(record, a)
+                )
+            ) || (parentId ? searchLocalArticlesPool(parentId) : null);
+            if (!parentBook && parentId) {
+                const fetchedParent = await fetchTargetDocument(parentId, signal, options).catch(() => null);
+                if (fetchedParent && (isBookEntity(fetchedParent) || isBookEditionDoc(fetchedParent))) {
+                    parentBook = fetchedParent;
+                }
+            }
+            if (!parentBook && (record.bookSlug || pathBookSlug)) {
+                const slugCand = cleanRouteSlug(record.bookSlug || pathBookSlug);
+                if (slugCand) {
+                    const matchedFallback = (Array.isArray(FALLBACK_BOOKS) ? FALLBACK_BOOKS : []).find(b => matchesBookRoute(b, slugCand));
+                    if (matchedFallback && isArticleInBook(record, matchedFallback)) {
+                        parentBook = matchedFallback;
+                    }
+                }
+            }
+            return parentBook || null;
+        }
 
         function getEnglishInitial(name) {
             const transliterated = transliterateMalayalam(String(name || "").trim());
@@ -1651,7 +1748,7 @@
 
         // ═══════════ PARALLEL DATA FETCHERS WITH FIELD PROJECTION ═══════════
 
-        function normalizeRestDoc(rawObj, id, col) {
+        function normalizeRestDoc(rawObj, id, col, options = {}) {
             const normalized = normalizeArticleDoc(rawObj, id);
             normalized._imageCollection = col;
             normalized._imageDocId = id;
@@ -1660,7 +1757,7 @@
                 normalized.isBook = true;
                 normalized.isChapter = false;
             }
-            if (normalized && normalized.id) {
+            if (normalized && normalized.id && isPubliclyPublished(normalized) && !options.skipCache) {
                 if (hasUsableBody(normalized) || isBookEntity(normalized)) {
                     saveCachedArticleDoc(normalized);
                 } else {
@@ -1675,11 +1772,14 @@
             if (!id) return null;
             const cleanId = safeDecodeParam(id);
             const forceRetry = Boolean(options.forceRetry);
+            const allowRestricted = Boolean(options.allowRestricted);
+            const authToken = typeof options.authToken === "string" ? options.authToken.trim() : "";
+            const authHeaders = authToken ? { Authorization: `Bearer ${authToken}` } : undefined;
 
             let fallbackPersistedHit = null;
-            if (!forceRetry) {
+            if (!forceRetry && !allowRestricted) {
                 const memHit = memoryCache.get(`doc_${cleanId}`) || memoryCache.get(`doc_${id}`);
-                if (memHit && (hasUsableBody(memHit) || isBookEntity(memHit))) {
+                if (memHit && isPubliclyPublished(memHit) && (hasUsableBody(memHit) || isBookEntity(memHit))) {
                     return memHit;
                 }
                 const persistedHit = getCachedArticleDoc(cleanId);
@@ -1695,7 +1795,7 @@
                 }
             }
 
-            const dedupeKey = `reader:doc:${cleanId}:${forceRetry ? "force" : "std"}`;
+            const dedupeKey = `reader:doc:${cleanId}:${forceRetry ? "force" : "std"}:${allowRestricted ? "admin" : "pub"}:${authToken ? "auth" : "anon"}`;
             return dedupeInFlight(dedupeKey, async () => {
                 const localHit = searchLocalArticlesPool(cleanId);
                 const mapped = lookupSlugMapping(cleanId, pathBookSlug);
@@ -1712,25 +1812,34 @@
                             const encodedId = encodeURIComponent(cleanId);
                             const res = await queuedFirestoreFetch(
                                 `${FIRESTORE_REST_BASE}/${col}/${encodedId}?key=${FIRESTORE_API_KEY}`,
-                                { signal },
+                                { signal, ...(authHeaders ? { headers: authHeaders } : {}) },
                                 {
                                     priority: PRIORITY_FOREGROUND,
                                     max429Retries: 2,
                                     baseBackoffMs: 750,
-                                    bypassRateLimit: forceRetry,
-                                    dedupeKey: `rest:doc:${col}:${cleanId}`
+                                    bypassRateLimit: forceRetry || allowRestricted,
+                                    dedupeKey: `rest:doc:${col}:${cleanId}:${authToken ? "auth" : "anon"}`
                                 }
                             );
                             if (res && res.status === 429) {
                                 saw429 = true;
                                 markFirestoreRateLimited(20000, "foreground");
                                 lastFetchErrorState.failed = true;
+                            } else if (res && res.status === 403) {
+                                if (typeof options.onPermissionDenied === "function") options.onPermissionDenied();
                             } else if (res && res.ok) {
                                 const json = await res.json();
                                 if (json && json.fields) {
-                                    const normalized = normalizeRestDoc(parseFirestoreRestDoc(json, cleanId), cleanId, col);
-                                    memoryCache.set(`doc_${cleanId}`, normalized);
-                                    memoryCache.set(`doc_${id}`, normalized);
+                                    const parsed = parseFirestoreRestDoc(json, cleanId);
+                                    const isPub = isPubliclyPublished(parsed);
+                                    const normalized = normalizeRestDoc(parsed, cleanId, col, { skipCache: !isPub });
+                                    if (isPub) {
+                                        memoryCache.set(`doc_${cleanId}`, normalized);
+                                        memoryCache.set(`doc_${id}`, normalized);
+                                    } else if (!allowRestricted) {
+                                        if (typeof options.onRestrictedMatch === "function") options.onRestrictedMatch(normalized);
+                                        return null;
+                                    }
                                     lastFetchErrorState = { rateLimited: false, failed: false };
                                     return normalized;
                                 }
@@ -1749,15 +1858,25 @@
                             const docRef = doc(db, col, cleanId);
                             const docSnap = await getDoc(docRef);
                             if (docSnap.exists()) {
-                                const normalized = normalizeRestDoc(docSnap.data(), docSnap.id, col);
-                                memoryCache.set(`doc_${cleanId}`, normalized);
-                                memoryCache.set(`doc_${id}`, normalized);
+                                const rawData = docSnap.data();
+                                const isPub = isPubliclyPublished(rawData);
+                                const normalized = normalizeRestDoc(rawData, docSnap.id, col, { skipCache: !isPub });
+                                if (isPub) {
+                                    memoryCache.set(`doc_${cleanId}`, normalized);
+                                    memoryCache.set(`doc_${id}`, normalized);
+                                } else if (!allowRestricted) {
+                                    if (typeof options.onRestrictedMatch === "function") options.onRestrictedMatch(normalized);
+                                    return null;
+                                }
                                 lastFetchErrorState = { rateLimited: false, failed: false };
                                 return normalized;
                             }
                         } catch (err) {
                             if (err?.name === 'AbortError') throw err;
                             const msg = String(err?.message || "").toLowerCase();
+                            if (err?.code === "permission-denied" || msg.includes("permission")) {
+                                if (typeof options.onPermissionDenied === "function") options.onPermissionDenied();
+                            }
                             if (err?.code === "resource-exhausted" || msg.includes("429") || msg.includes("quota")) {
                                 saw429 = true;
                                 markFirestoreRateLimited(20000, "foreground");
@@ -1770,7 +1889,8 @@
                 if (saw429) {
                     lastFetchErrorState.rateLimited = true;
                 }
-                return localHit || fallbackPersistedHit || null;
+                const safeLocal = localHit && isPubliclyPublished(localHit) ? localHit : null;
+                return safeLocal || fallbackPersistedHit || null;
             });
         }
 
@@ -1779,12 +1899,14 @@
             if (!identifier) return null;
             const decodedId = safeDecodeParam(identifier);
             const forceRetry = Boolean(options.forceRetry);
+            const allowRestricted = Boolean(options.allowRestricted);
+            const authToken = typeof options.authToken === "string" ? options.authToken.trim() : "";
 
             let fallbackDocHit = null;
-            if (!forceRetry) {
+            if (!forceRetry && !allowRestricted) {
                 const memHit = memoryCache.get(`doc_${decodedId}`) || memoryCache.get(`doc_${identifier}`);
                 const memIsFallback = memHit?._isFallback === true || SYNTHETIC_FALLBACK_APP_IDS.has(String(memHit?.id || "").trim());
-                if (memHit && !memIsFallback && (hasUsableBody(memHit) || isBookEntity(memHit))) {
+                if (memHit && !memIsFallback && isPubliclyPublished(memHit) && (hasUsableBody(memHit) || isBookEntity(memHit))) {
                     return memHit;
                 }
                 const docHit = getCachedArticleDoc(decodedId, { bookSlug: pathBookSlug }) ||
@@ -1805,11 +1927,11 @@
                 }
             }
 
-            return dedupeInFlight(`reader:slugOrId:${pathBookSlug || ""}:${decodedId}:${forceRetry ? "force" : "std"}`, async () => {
+            return dedupeInFlight(`reader:slugOrId:${pathBookSlug || ""}:${decodedId}:${forceRetry ? "force" : "std"}:${allowRestricted ? "admin" : "pub"}:${authToken ? "auth" : "anon"}`, async () => {
                 const localHit = searchLocalArticlesPool(identifier);
                 const localIsFallback = localHit?._isFallback === true || SYNTHETIC_FALLBACK_APP_IDS.has(String(localHit?.id || "").trim());
                 const bookNeedsLiveFetch = isBookEntity(localHit) && (localIsFallback || localHit?._hasFallbackChaptersOnly === true || !getArticleImageUrl(localHit, "") || !Array.isArray(localHit.chapters) || localHit.chapters.length < 5);
-                if (!forceRetry && localHit && !localIsFallback && !bookNeedsLiveFetch && (hasUsableBody(localHit) || isBookEntity(localHit))) {
+                if (!forceRetry && !allowRestricted && localHit && !localIsFallback && !bookNeedsLiveFetch && isPubliclyPublished(localHit) && (hasUsableBody(localHit) || isBookEntity(localHit))) {
                     memoryCache.set(`doc_${decodedId}`, localHit);
                     memoryCache.set(`doc_${identifier}`, localHit);
                     if (localHit.id) memoryCache.set(`doc_${localHit.id}`, localHit);
@@ -1823,20 +1945,22 @@
                     const directById = await fetchTargetDocument(knownDocId, signal, options);
                     if (directById) {
                         const merged = (localHit && !localIsFallback) ? { ...localHit, ...directById } : directById;
-                        memoryCache.set(`doc_${decodedId}`, merged);
-                        memoryCache.set(`doc_${identifier}`, merged);
-                        memoryCache.set(`doc_${knownDocId}`, merged);
-                        if (hasUsableBody(merged) || isBookEntity(merged)) {
-                            saveCachedArticleDoc(merged);
+                        if (isPubliclyPublished(merged)) {
+                            memoryCache.set(`doc_${decodedId}`, merged);
+                            memoryCache.set(`doc_${identifier}`, merged);
+                            memoryCache.set(`doc_${knownDocId}`, merged);
+                            if (hasUsableBody(merged) || isBookEntity(merged)) {
+                                saveCachedArticleDoc(merged);
+                            }
                         }
                         return merged;
                     }
-                    if (localHit) return localHit;
+                    if (!allowRestricted && localHit && isPubliclyPublished(localHit)) return localHit;
                 }
 
-                if (!forceRetry && checkIsRateLimited({ scope: "foreground" })) {
+                if (!forceRetry && !allowRestricted && checkIsRateLimited({ scope: "foreground" })) {
                     lastFetchErrorState.rateLimited = true;
-                    return localHit || null;
+                    return (localHit && isPubliclyPublished(localHit)) ? localHit : null;
                 }
 
                 const cleanDecoded = cleanRouteSlug(decodedId);
@@ -1920,7 +2044,10 @@
                             : slugFilter;
                         const qRes = await queuedFirestoreFetch(`${FIRESTORE_REST_BASE}:runQuery?key=${FIRESTORE_API_KEY}`, {
                             method: "POST",
-                            headers: { "Content-Type": "application/json" },
+                            headers: {
+                                "Content-Type": "application/json",
+                                ...(authToken ? { Authorization: `Bearer ${authToken}` } : {})
+                            },
                             signal,
                             body: JSON.stringify({
                                 structuredQuery: {
@@ -1933,12 +2060,16 @@
                             priority: PRIORITY_FOREGROUND,
                             max429Retries: 1,
                             baseBackoffMs: 750,
-                            bypassRateLimit: forceRetry
+                            bypassRateLimit: forceRetry || allowRestricted
                         });
                         if (qRes && qRes.status === 429) {
                             markFirestoreRateLimited(20000, "foreground");
                             lastFetchErrorState.failed = true;
                             return { rateLimited: true, doc: null };
+                        }
+                        if (qRes && qRes.status === 403) {
+                            if (typeof options.onPermissionDenied === "function") options.onPermissionDenied();
+                            return { rateLimited: false, permissionDenied: true, doc: null };
                         }
                         if (qRes && qRes.ok) {
                             const qJson = await qRes.json();
@@ -1946,12 +2077,15 @@
                             for (const docItem of docs) {
                                 const docId = docItem.name.split("/").pop();
                                 const parsedDoc = parseFirestoreRestDoc(docItem, docId);
-                                if (isPubliclyPublished(parsedDoc)) {
-                                    const normalized = normalizeRestDoc(parsedDoc, docId, col);
+                                const isPub = isPubliclyPublished(parsedDoc);
+                                if (isPub || allowRestricted) {
+                                    const normalized = normalizeRestDoc(parsedDoc, docId, col, { skipCache: !isPub });
                                     if (pathChapterSlug && pathBookSlug && !matchesBookChapterRoute(normalized, pathBookSlug)) {
                                         continue;
                                     }
                                     return { rateLimited: false, doc: normalized, docId };
+                                } else {
+                                    if (typeof options.onRestrictedMatch === "function") options.onRestrictedMatch(parsedDoc);
                                 }
                             }
                         }
@@ -1961,15 +2095,19 @@
 
                 for (const col of collectionsToSearch) {
                     try {
-                        let res = await runSlugFieldQuery(col, "slug", true);
-                        if (!res.rateLimited && !res.doc && !checkIsRateLimited({ scope: "foreground" })) {
+                        let res = allowRestricted && authToken
+                            ? await runSlugFieldQuery(col, "slug", false)
+                            : await runSlugFieldQuery(col, "slug", true);
+                        if (!allowRestricted && !res.rateLimited && !res.permissionDenied && !res.doc && !checkIsRateLimited({ scope: "foreground" })) {
                             res = await runSlugFieldQuery(col, "slug", false);
                         }
                         if (res.rateLimited) break;
                         if (res.doc) {
-                            memoryCache.set(`doc_${decodedId}`, res.doc);
-                            memoryCache.set(`doc_${identifier}`, res.doc);
-                            memoryCache.set(`doc_${res.docId}`, res.doc);
+                            if (isPubliclyPublished(res.doc)) {
+                                memoryCache.set(`doc_${decodedId}`, res.doc);
+                                memoryCache.set(`doc_${identifier}`, res.doc);
+                                memoryCache.set(`doc_${res.docId}`, res.doc);
+                            }
                             lastFetchErrorState = { rateLimited: false, failed: false };
                             return res.doc;
                         }
@@ -1981,15 +2119,19 @@
                     // If looking for a book, also query bookSlug with op: "IN"
                     if (isBookRoute || editionParam) {
                         try {
-                            let res = await runSlugFieldQuery(col, "bookSlug", true);
-                            if (!res.rateLimited && !res.doc && !checkIsRateLimited({ scope: "foreground" })) {
+                            let res = allowRestricted && authToken
+                                ? await runSlugFieldQuery(col, "bookSlug", false)
+                                : await runSlugFieldQuery(col, "bookSlug", true);
+                            if (!allowRestricted && !res.rateLimited && !res.permissionDenied && !res.doc && !checkIsRateLimited({ scope: "foreground" })) {
                                 res = await runSlugFieldQuery(col, "bookSlug", false);
                             }
                             if (res.rateLimited) break;
                             if (res.doc) {
-                                memoryCache.set(`doc_${decodedId}`, res.doc);
-                                memoryCache.set(`doc_${identifier}`, res.doc);
-                                memoryCache.set(`doc_${res.docId}`, res.doc);
+                                if (isPubliclyPublished(res.doc)) {
+                                    memoryCache.set(`doc_${decodedId}`, res.doc);
+                                    memoryCache.set(`doc_${identifier}`, res.doc);
+                                    memoryCache.set(`doc_${res.docId}`, res.doc);
+                                }
                                 lastFetchErrorState = { rateLimited: false, failed: false };
                                 return res.doc;
                             }
@@ -2020,12 +2162,18 @@
                     if ((isLikelyDocId && !hasSlugRoute) || explicitDocumentId || (isPureFirestoreId && pathChapterSlug)) {
                         const direct = await fetchTargetDocument(tryId, signal, options);
                         if (direct && (!pathChapterSlug || !pathBookSlug || matchesBookChapterRoute(direct, pathBookSlug))) {
+                            if (!isPubliclyPublished(direct) && !allowRestricted) {
+                                if (typeof options.onRestrictedMatch === "function") options.onRestrictedMatch(direct);
+                                return null;
+                            }
                             return direct;
                         }
                     }
                 }
 
-                return localHit || fallbackDocHit || null;
+                const safeLocal = localHit && isPubliclyPublished(localHit) ? localHit : null;
+                const safeFallback = fallbackDocHit && isPubliclyPublished(fallbackDocHit) ? fallbackDocHit : null;
+                return safeLocal || safeFallback || null;
             });
         }
 
@@ -2485,7 +2633,16 @@
 
             const controller = new AbortController();
             const timeoutTimer = setTimeout(() => controller.abort(), 20000);
-            let requestedDraft = false;
+            let requestedRestricted = false;
+            let sawPermissionDenied = false;
+            let adminSession = await resolveReaderAdminSession({ waitForAuth: false });
+            const buildFetchOpts = (session, extra = {}) => ({
+                authToken: session?.idToken || "",
+                allowRestricted: Boolean(session?.isAdmin),
+                onPermissionDenied: () => { sawPermissionDenied = true; },
+                onRestrictedMatch: () => { requestedRestricted = true; },
+                ...extra
+            });
 
             try {
                 let currentDoc = hasFullCachedArticle ? cachedBook : null;
@@ -2495,15 +2652,24 @@
                 let earlyBookRendered = false;
                 let earlyRenderedSignature = "";
                 const getChaptersSignature = list => (Array.isArray(list) ? list : [])
-                    .map(ch => `${ch?.id || ""}:${ch?.slug || ""}:${getArticleImageUrl(ch, "")}`)
+                    .map(ch => `${ch?.id || ""}:${ch?.slug || ""}:${ch?.status || ""}:${getArticleImageUrl(ch, "")}`)
                     .join("|");
 
                 const lookupId = articleId || targetIdentifier;
                 if (!currentDoc && lookupId) {
-                    currentDoc = await fetchTargetBySlugOrId(lookupId, controller.signal);
+                    currentDoc = await fetchTargetBySlugOrId(lookupId, controller.signal, buildFetchOpts(adminSession));
+                    if (!currentDoc && !adminSession.isAdmin && (sawPermissionDenied || requestedRestricted || !hasRenderedContent)) {
+                        const settledSession = await resolveReaderAdminSession({ waitForAuth: true });
+                        if (settledSession.isAdmin) {
+                            adminSession = settledSession;
+                            requestedRestricted = false;
+                            sawPermissionDenied = false;
+                            currentDoc = await fetchTargetBySlugOrId(lookupId, controller.signal, buildFetchOpts(adminSession, { forceRetry: true }));
+                        }
+                    }
                 }
-                if (currentDoc && !isPubliclyPublished(currentDoc)) {
-                    requestedDraft = true;
+                if (currentDoc && !canViewerAccessRecord(currentDoc, adminSession.isAdmin)) {
+                    requestedRestricted = true;
                     currentDoc = null;
                 }
                 if ((isBookRoute || editionParam) && !pathChapterSlug && currentDoc &&
@@ -2523,7 +2689,9 @@
                         getBookChapters(currentDoc.id, {
                             articlesPool: [currentDoc],
                             timeoutMs: 8000,
-                            skipBookFetch: hasInlineChapterRefs
+                            skipBookFetch: hasInlineChapterRefs,
+                            includeRestricted: adminSession.isAdmin,
+                            authToken: adminSession.idToken
                         })
                     ]);
                     // Keep #page-skeleton-loader visible until chapters + cover + thumbnails finish rendering cleanly
@@ -2531,17 +2699,23 @@
                         if (earlyResult.status !== "fulfilled") return null;
                         const chapters = (Array.isArray(earlyResult.value)
                             ? earlyResult.value
-                            : (earlyResult.value?.chapters || [])).filter(isPubliclyPublished);
+                            : (earlyResult.value?.chapters || []))
+                            .filter(ch => canViewerAccessRecord(ch, adminSession.isAdmin, currentDoc));
                         if (chapters.length && bookContainerEl) {
-                            saveBookPageLightCache({
-                                ...currentDoc,
-                                slug: pathBookSlug || currentDoc.slug || currentDoc.bookSlug
-                            }, chapters.length);
-                            saveBookChapterListCache(
-                                pathBookSlug || currentDoc.slug || currentDoc.bookSlug || currentDoc.id,
-                                chapters
-                            );
-                            await renderBookIndex(currentDoc, bookContainerEl, chapters);
+                            if (isPubliclyPublished(currentDoc)) {
+                                saveBookPageLightCache({
+                                    ...currentDoc,
+                                    slug: pathBookSlug || currentDoc.slug || currentDoc.bookSlug
+                                }, chapters.length);
+                                saveBookChapterListCache(
+                                    pathBookSlug || currentDoc.slug || currentDoc.bookSlug || currentDoc.id,
+                                    chapters
+                                );
+                            }
+                            await renderBookIndex(currentDoc, bookContainerEl, chapters, undefined, {
+                                isAdmin: adminSession.isAdmin,
+                                authToken: adminSession.idToken
+                            });
                             earlyBookRendered = true;
                             earlyRenderedSignature = getChaptersSignature(chapters);
                         }
@@ -2570,7 +2744,7 @@
                         isBookEntity(item) && matchesBookRoute(item, pathBookSlug)
                     );
                     if (!parentBook && parentId) {
-                        const fetchedParent = await fetchTargetDocument(parentId, controller.signal);
+                        const fetchedParent = await fetchTargetDocument(parentId, controller.signal, buildFetchOpts(adminSession));
                         if (fetchedParent && (isBookEntity(fetchedParent) || isBookEditionDoc(fetchedParent))) {
                             parentBook = fetchedParent;
                         }
@@ -2582,7 +2756,7 @@
                 }
 
                 if (!currentDoc) {
-                    const fallbackDoc = !requestedDraft
+                    const fallbackDoc = (!requestedRestricted && !sawPermissionDenied)
                         ? ((cachedBook && !cachedBook.__lightCache ? cachedBook : null) || searchLocalArticlesPool(lookupId))
                         : null;
                     currentDoc = fallbackDoc && pathChapterSlug && pathBookSlug
@@ -2633,7 +2807,7 @@
                 }
 
                 // Slug and metadata matching in pool if direct ID fetch did not hit
-                if (!currentDoc && allArticles.length > 0) {
+                if (!currentDoc && !requestedRestricted && !sawPermissionDenied && allArticles.length > 0) {
                     // A. Chapter inside book (/story/:bookSlug/:chapterSlug OR /book/:bookSlug/:chapterSlug)
                     if (pathChapterSlug && pathBookSlug) {
                         currentDoc = allArticles.find(a =>
@@ -2651,16 +2825,18 @@
                                     const chapters = await getBookChapters(parentBook.id, {
                                         articlesPool: allArticles,
                                         timeoutMs: 8000,
-                                        includeFallback: parentBook._isFallback === true
+                                        includeFallback: parentBook._isFallback === true,
+                                        includeRestricted: adminSession.isAdmin,
+                                        authToken: adminSession.idToken
                                     });
                                     const chapterList = (Array.isArray(chapters) ? chapters : (chapters?.chapters || []))
-                                        .filter(isPubliclyPublished);
+                                        .filter(ch => canViewerAccessRecord(ch, adminSession.isAdmin, parentBook));
                                     const matchedChapter = chapterList.find(ch =>
                                         matchesChapterSlugSegment(ch, pathChapterSlug, pathBookSlug)
                                     );
                                     if (matchedChapter) {
                                         if (matchedChapter.id && (!hasUsableBody(matchedChapter) || matchedChapter._isFallback)) {
-                                            const fetchedFull = await fetchTargetDocument(matchedChapter.id, controller.signal);
+                                            const fetchedFull = await fetchTargetDocument(matchedChapter.id, controller.signal, buildFetchOpts(adminSession));
                                             currentDoc = (fetchedFull && hasUsableBody(fetchedFull))
                                                 ? { ...matchedChapter, ...fetchedFull, _isFallback: false }
                                                 : matchedChapter;
@@ -2790,12 +2966,14 @@
                 clearTimeout(timeoutTimer);
 
                 if (!currentDoc) {
-                    const fallbackDoc = !requestedDraft ? cachedBook || searchLocalArticlesPool(lookupId || pathBookSlug || targetIdentifier) : null;
+                    const fallbackDoc = (!requestedRestricted && !sawPermissionDenied)
+                        ? (cachedBook || searchLocalArticlesPool(lookupId || pathBookSlug || targetIdentifier))
+                        : null;
                     currentDoc = fallbackDoc && pathChapterSlug && pathBookSlug
                         ? (matchesBookChapterRoute(fallbackDoc, pathBookSlug, allArticles) ? fallbackDoc : null)
                         : fallbackDoc;
                 }
-                if (!currentDoc && (isBookRoute || editionParam) && !pathChapterSlug) {
+                if (!currentDoc && !requestedRestricted && !sawPermissionDenied && (isBookRoute || editionParam) && !pathChapterSlug) {
                     const searchKey = pathBookSlug || editionParam || querySlug || lookupId || "";
                     const cleanKey = cleanRouteSlug(searchKey);
                     const targetS = slugifyText(cleanKey);
@@ -2814,7 +2992,7 @@
                     }) : null);
                     if (fbBook) currentDoc = normalizeArticleDoc(fbBook, fbBook.id);
                 }
-                if (!currentDoc && (lookupId || pathBookSlug || pathChapterSlug || editionParam)) {
+                if (!currentDoc && !requestedRestricted && !sawPermissionDenied && (lookupId || pathBookSlug || pathChapterSlug || editionParam)) {
                     const searchKey = lookupId || pathBookSlug || pathChapterSlug || editionParam;
                     const cleanKey = cleanRouteSlug(searchKey);
                     const fallbackArticlesList = (Array.isArray(FALLBACK_ARTICLES) ? FALLBACK_ARTICLES : []).filter(a => !isExcludedPublicRecord(a));
@@ -2849,7 +3027,11 @@
                         console.warn("[Reader] Background revalidation did not find updated doc; keeping rendered view.");
                         return;
                     }
-                    showErrorWithRetry("This article or book could not be found. Please check your connection and try again.");
+                    showErrorWithRetry(
+                        (requestedRestricted || sawPermissionDenied)
+                            ? "This content is currently restricted (Draft or Admins Only)."
+                            : "This article or book could not be found. Please check your connection and try again."
+                    );
                     return;
                 }
 
@@ -2877,30 +3059,35 @@
                         if (earlyBookRenderPromise) {
                             bookChapters = await earlyBookRenderPromise || [];
                         }
-                        if ((!earlyBookRendered || bookChapters.length === 0) && allArticles.length > 0) {
+                        if ((!earlyBookRendered || bookChapters.length === 0) && (allArticles.length > 0 || adminSession.isAdmin)) {
                             const fetched = await getBookChapters(currentDoc.id, {
                                 articlesPool: [currentDoc, ...allArticles],
-                                timeoutMs: 8000
+                                timeoutMs: 8000,
+                                includeRestricted: adminSession.isAdmin,
+                                authToken: adminSession.idToken
                             });
                             const fetchedList = (Array.isArray(fetched) ? fetched : (fetched?.chapters || []))
-                                .filter(isPubliclyPublished);
+                                .filter(ch => canViewerAccessRecord(ch, adminSession.isAdmin, currentDoc));
                             if (fetchedList.length > bookChapters.length) {
                                 bookChapters = fetchedList;
                             }
                         } else if (!earlyBookRenderPromise) {
                             const fetched = await getBookChapters(currentDoc.id, {
                                 articlesPool: [currentDoc, ...allArticles],
-                                timeoutMs: 8000
+                                timeoutMs: 8000,
+                                includeRestricted: adminSession.isAdmin,
+                                authToken: adminSession.idToken
                             });
                             bookChapters = (Array.isArray(fetched) ? fetched : (fetched?.chapters || []))
-                                .filter(isPubliclyPublished);
+                                .filter(ch => canViewerAccessRecord(ch, adminSession.isAdmin, currentDoc));
                         }
                     } catch (chErr) {
                         console.warn("[Reader] Dynamic chapter resolution fallback:", chErr);
                     }
 
-                    if (allArticles.length > 0) {
-                        const fullChapters = filterAndSortChapters(currentDoc, allArticles).filter(isPubliclyPublished);
+                    if (allArticles.length > 0 && !adminSession.isAdmin) {
+                        const fullChapters = filterAndSortChapters(currentDoc, allArticles)
+                            .filter(ch => canViewerAccessRecord(ch, adminSession.isAdmin, currentDoc));
                         if (fullChapters.length > (bookChapters ? bookChapters.length : 0)) {
                             bookChapters = fullChapters;
                         }
@@ -2910,7 +3097,7 @@
                         Array.isArray(currentDoc.chapters) &&
                         currentDoc.chapters.length === 0 &&
                         allArticles.length > 0;
-                    if ((!bookChapters || bookChapters.length === 0) && !hasExplicitEmptyLiveChapters) {
+                    if ((!bookChapters || bookChapters.length === 0) && !hasExplicitEmptyLiveChapters && !adminSession.isAdmin) {
                         const fallbackPool = [
                             ...allArticles,
                             ...(Array.isArray(FALLBACK_ARTICLES) ? FALLBACK_ARTICLES : []),
@@ -2919,7 +3106,7 @@
                         bookChapters = filterAndSortChapters(currentDoc, fallbackPool).filter(isPubliclyPublished);
                     }
 
-                    if (bookChapters.length > 0) {
+                    if (bookChapters.length > 0 && isPubliclyPublished(currentDoc)) {
                         saveBookPageLightCache({
                             ...currentDoc,
                             slug: pathBookSlug || currentDoc.slug || currentDoc.bookSlug
@@ -2929,7 +3116,10 @@
                     const renderedChapterCount = bookContainerEl.querySelectorAll(".chapter-card-link").length;
                     const nextChaptersSignature = getChaptersSignature(bookChapters);
                     if (!earlyBookRendered || bookChapters.length !== renderedChapterCount || nextChaptersSignature !== earlyRenderedSignature) {
-                        await renderBookIndex(currentDoc, bookContainerEl, bookChapters);
+                        await renderBookIndex(currentDoc, bookContainerEl, bookChapters, undefined, {
+                            isAdmin: adminSession.isAdmin,
+                            authToken: adminSession.idToken
+                        });
                     }
                     renderRelatedBooks(currentDoc, allArticles);
                     initComments(currentDoc.id);
@@ -2944,31 +3134,56 @@
                     hasRenderedContent = true;
 
                 } else {
-                    // Check if chapter belongs to a book and requires login / paywall
+                    // Resolve parent book and check both visibility and paywall/access rules
                     const hasParentBook = Boolean(currentDoc.bookId || currentDoc.parentBookId || currentDoc.bookName ||
                         currentDoc.bookTitle || currentDoc.bookSlug || currentDoc.book || currentDoc.isChapter ||
                         (currentDoc.type || "").toUpperCase() === "CHAPTER");
+                    let resolvedChapterParent = null;
+                    let chapterPoolForNav = [];
                     if (hasParentBook) {
-                        const parentIdCandidate = String(currentDoc.bookId || currentDoc.parentBookId || "").trim();
-                        let parentBook = allArticles.find(a => isBookEntity(a) && isArticleInBook(currentDoc, a)) ||
-                            (parentIdCandidate ? searchLocalArticlesPool(parentIdCandidate) : null);
-                        if (!parentBook && parentIdCandidate) {
-                            const fetchedParent = await fetchTargetDocument(parentIdCandidate, controller.signal).catch(() => null);
-                            if (fetchedParent && (isBookEntity(fetchedParent) || isBookEditionDoc(fetchedParent))) {
-                                parentBook = fetchedParent;
+                        resolvedChapterParent = await resolveReaderParentBook(
+                            currentDoc,
+                            allArticles,
+                            controller.signal,
+                            buildFetchOpts(adminSession)
+                        );
+                        if (!canViewerAccessRecord(currentDoc, adminSession.isAdmin, resolvedChapterParent)) {
+                            if (!adminSession.isAdmin) {
+                                const settledSession = await resolveReaderAdminSession({ waitForAuth: true });
+                                if (settledSession.isAdmin) {
+                                    adminSession = settledSession;
+                                }
+                            }
+                            if (!canViewerAccessRecord(currentDoc, adminSession.isAdmin, resolvedChapterParent)) {
+                                if (skeletonEl) skeletonEl.classList.add("hidden");
+                                showErrorWithRetry("This chapter is restricted or belongs to a non-public book.");
+                                return;
                             }
                         }
-                        if (parentBook) {
+                        if (resolvedChapterParent) {
+                            if (adminSession.isAdmin && !isPubliclyPublished(resolvedChapterParent) && resolvedChapterParent.id) {
+                                try {
+                                    const fetchedParentChapters = await getBookChapters(resolvedChapterParent.id, {
+                                        articlesPool: [resolvedChapterParent, ...allArticles],
+                                        timeoutMs: 6000,
+                                        includeRestricted: true,
+                                        authToken: adminSession.idToken
+                                    });
+                                    chapterPoolForNav = Array.isArray(fetchedParentChapters)
+                                        ? fetchedParentChapters
+                                        : (fetchedParentChapters?.chapters || []);
+                                } catch (_) {}
+                            }
                             let isUnlocked = false;
                             try {
-                                isUnlocked = await isUserUnlockedForBook(parentBook);
+                                isUnlocked = await isUserUnlockedForBook(resolvedChapterParent);
                             } catch (error) {
                                 console.warn("[Reader] Chapter access verification failed.", error);
                             }
-                            if (!isUnlocked) {
+                            if (!isUnlocked && !adminSession.isAdmin) {
                                 if (skeletonEl) skeletonEl.classList.add("hidden");
                                 showPaywallModal({
-                                    book: parentBook,
+                                    book: resolvedChapterParent,
                                     onUnlocked: () => {
                                         window.location.reload();
                                     }
@@ -2982,7 +3197,7 @@
                     let attemptedBodyFetch = Boolean(currentDoc.id);
                     if (!hasUsableBody(currentDoc) && currentDoc.id) {
                         try {
-                            const fullDoc = await fetchTargetDocument(currentDoc.id, controller.signal);
+                            const fullDoc = await fetchTargetDocument(currentDoc.id, controller.signal, buildFetchOpts(adminSession));
                             if (fullDoc) {
                                 const fullBody = getPrimaryBodyText(fullDoc);
                                 if (fullBody) currentDoc.content = fullBody;
@@ -3004,10 +3219,17 @@
                         } catch (_) {}
                     }
 
-                    await renderArticle(currentDoc, allArticles, { skipBodyFetch: attemptedBodyFetch });
+                    await renderArticle(currentDoc, chapterPoolForNav.length > 0 ? [...chapterPoolForNav, ...allArticles] : allArticles, {
+                        skipBodyFetch: attemptedBodyFetch,
+                        isAdmin: adminSession.isAdmin,
+                        authToken: adminSession.idToken,
+                        parentBook: resolvedChapterParent
+                    });
                     const resolvedCoverUrl = getArticleImageUrl(currentDoc, "");
                     if (resolvedCoverUrl) preloadCoverImage(resolvedCoverUrl);
-                    markArticleAsRead(currentDoc.id);
+                    if (isPubliclyPublished(currentDoc) && (!resolvedChapterParent || isPubliclyPublished(resolvedChapterParent))) {
+                        markArticleAsRead(currentDoc.id);
+                    }
                     loadRelatedArticlesFromList(currentDoc, allArticles);
                     initComments(currentDoc.id);
                     await revealReaderContainer({
@@ -3028,13 +3250,15 @@
                     console.warn("[Reader] Content already rendered; preserving current view despite network notice.");
                     return;
                 }
-                const pooledLocalDoc = !requestedDraft ? searchLocalArticlesPool(articleId || targetIdentifier || pathBookSlug || pathChapterSlug) : null;
-                let localDoc = !requestedDraft
+                const pooledLocalDoc = (!requestedRestricted && !sawPermissionDenied)
+                    ? searchLocalArticlesPool(articleId || targetIdentifier || pathBookSlug || pathChapterSlug)
+                    : null;
+                let localDoc = (!requestedRestricted && !sawPermissionDenied)
                     ? (cachedBook && cachedBook.__lightCache && pooledLocalDoc
                         ? { ...pooledLocalDoc, ...cachedBook, chapters: pooledLocalDoc.chapters || cachedBook.chapters }
                         : (cachedBook || pooledLocalDoc))
                     : null;
-                if (!localDoc && (isBookRoute || editionParam) && !pathChapterSlug) {
+                if (!localDoc && !requestedRestricted && !sawPermissionDenied && (isBookRoute || editionParam) && !pathChapterSlug) {
                     const searchKey = pathBookSlug || editionParam || querySlug || articleId || targetIdentifier || "";
                     const cleanKey = cleanRouteSlug(searchKey);
                     const targetS = slugifyText(cleanKey);
@@ -3053,7 +3277,7 @@
                     }) : null);
                     if (fbBook) localDoc = normalizeArticleDoc(fbBook, fbBook.id);
                 }
-                if (!localDoc && (articleId || targetIdentifier || pathBookSlug || pathChapterSlug || editionParam)) {
+                if (!localDoc && !requestedRestricted && !sawPermissionDenied && (articleId || targetIdentifier || pathBookSlug || pathChapterSlug || editionParam)) {
                     const searchKey = articleId || targetIdentifier || pathBookSlug || pathChapterSlug || editionParam;
                     const cleanKey = cleanRouteSlug(searchKey);
                     const fallbackArticlesList = (Array.isArray(FALLBACK_ARTICLES) ? FALLBACK_ARTICLES : []).filter(a => !isExcludedPublicRecord(a));
@@ -3078,7 +3302,7 @@
                     }) : null);
                     if (fallbackMatch) localDoc = normalizeArticleDoc(fallbackMatch, fallbackMatch.id);
                 }
-                if (localDoc) {
+                if (localDoc && canViewerAccessRecord(localDoc, adminSession?.isAdmin)) {
                     hasRenderedContent = true;
                     if ((localDoc.type || "").toUpperCase() === "BOOK" || localDoc.isBook === true) {
                         if (bookContainerEl) {
@@ -3101,7 +3325,10 @@
                                     ...(Array.isArray(fbBookMatch?.chapters) ? fbBookMatch.chapters : [])
                                 ]);
                             }
-                            await renderBookIndex(localDoc, bookContainerEl, fallbackChapters);
+                            await renderBookIndex(localDoc, bookContainerEl, fallbackChapters, undefined, {
+                                isAdmin: Boolean(adminSession?.isAdmin),
+                                authToken: adminSession?.idToken || ""
+                            });
                             await revealReaderContainer({
                                 showEl: bookContainerEl,
                                 hideEl: articleViewEl,
@@ -3112,7 +3339,7 @@
                             });
                         }
                     } else {
-                        await renderArticle(localDoc);
+                        await renderArticle(localDoc, [], { isAdmin: Boolean(adminSession?.isAdmin), authToken: adminSession?.idToken || "" });
                         await revealReaderContainer({
                             showEl: articleViewEl,
                             hideEl: bookContainerEl,
@@ -3123,7 +3350,11 @@
                         });
                     }
                 } else {
-                    showErrorWithRetry("There was a problem loading this content.");
+                    showErrorWithRetry(
+                        (requestedRestricted || sawPermissionDenied)
+                            ? "This content is restricted or currently in draft."
+                            : "There was a problem loading this content."
+                    );
                 }
             }
         }
@@ -3139,10 +3370,11 @@
         };
 
         // ═══════════ POLISHED MOBILE-FIRST BOOK EDITION VIEW ═══════════
-        async function renderBookIndex(book, container, attachedArticles = [], verifiedUnlocked) {
-            if (!book || !container || !isPubliclyPublished(book)) return;
+        async function renderBookIndex(book, container, attachedArticles = [], verifiedUnlocked, renderOptions = {}) {
+            const isAdminPreview = Boolean(renderOptions?.isAdmin);
+            if (!book || !container || !canViewerAccessRecord(book, isAdminPreview)) return;
             attachedArticles = filterAndSortChapters(book, Array.isArray(attachedArticles) ? attachedArticles : [])
-                .filter(isPubliclyPublished);
+                .filter(ch => canViewerAccessRecord(ch, isAdminPreview, book));
             const errorContainerEl = document.getElementById("page-error-container");
             if (errorContainerEl) {
                 errorContainerEl.classList.add("hidden");
@@ -3189,15 +3421,22 @@
             // Access & Unlock Verification (checks Admin, Login state, App Install for Free books, and Purchases for Paid books)
             const accessCheck = typeof verifiedUnlocked === "boolean"
                 ? null
-                : isUserUnlockedForBook(book).catch(error => {
-                    console.warn("[Reader] Book access verification failed.", error);
-                    return false;
-                });
-            const isUnlocked = verifiedUnlocked === true;
+                : (isAdminPreview
+                    ? Promise.resolve(true)
+                    : isUserUnlockedForBook(book).catch(error => {
+                        console.warn("[Reader] Book access verification failed.", error);
+                        return false;
+                    }));
+            const isUnlocked = verifiedUnlocked === true || isAdminPreview;
             const isLocked = !isUnlocked;
             // Bookmark status
             const savedBookIds = getSavedBookIds();
             const isBookmarked = savedBookIds.includes(book.id);
+            const adminBannerHtml = isAdminPreview ? buildAdminVisibilityBannerHtml(book) : "";
+            const bookStatusMeta = getStatusMeta(book);
+            const bookVisibilityBadgeHtml = (isAdminPreview && !isPubliclyPublished(book))
+                ? `<span class="admin-status-badge ${bookStatusMeta.status === 'admins_only' ? 'admin-status-badge--admins' : 'admin-status-badge--draft'}" translate="no">${escapeHtml(bookStatusMeta.shortLabel)}</span>`
+                : "";
 
             container.innerHTML = `
                 <div class="space-y-6 sm:space-y-8 animate-fade-in">
@@ -3227,11 +3466,14 @@
                         </div>
                     </div>
 
+                    ${adminBannerHtml}
+
                     <!-- ═══════════ BOOK HERO (FULL-WIDTH BAND) ═══════════ -->
                     <article class="book-v2-hero" aria-labelledby="book-hero-title">
                         <div class="book-v2-topline">
                             <div class="book-v2-eyebrow"><span translate="no">BOOK</span></div>
                             <div class="book-v2-badges">
+                                ${bookVisibilityBadgeHtml}
                                 ${isPremium ? `
                                     <span class="book-v2-premium" translate="no">
                                         <svg aria-hidden="true" viewBox="0 0 20 20"><path d="m2 6 4 3 4-6 4 6 4-3-2 10H4L2 6Z"/><path d="M4 16h12"/></svg>
@@ -3368,12 +3610,12 @@
             }
 
             // Render chapters with lock state
-            renderPaginatedChapters(attachedArticles, { isLocked, book });
+            renderPaginatedChapters(attachedArticles, { isLocked, book, isAdmin: isAdminPreview, authToken: renderOptions?.authToken || "" });
 
             if (accessCheck) {
                 accessCheck.then(unlocked => {
                     if (unlocked && container.isConnected) {
-                        renderBookIndex(book, container, attachedArticles, true)
+                        renderBookIndex(book, container, attachedArticles, true, renderOptions)
                             .catch(error => console.warn("[Reader] Could not update unlocked book access.", error));
                     }
                 });
@@ -3410,7 +3652,7 @@
 
         // ═══════════ PAGINATED CHAPTER RENDERING ═══════════
         let visibleChapterCount = 10;
-        function renderPaginatedChapters(articles, lockOptions = { isLocked: false, book: null }) {
+        function renderPaginatedChapters(articles, lockOptions = { isLocked: false, book: null, isAdmin: false, authToken: "" }) {
             const listEl = document.getElementById("book-articles-list");
             const loadMoreContainer = document.getElementById("book-load-more-container");
             const loadMoreBtn = document.getElementById("book-load-more-btn");
@@ -3418,6 +3660,7 @@
 
             const isLocked = Boolean(lockOptions?.isLocked);
             const parentBook = lockOptions?.book;
+            const isAdminPreview = Boolean(lockOptions?.isAdmin);
 
             if (articles.length === 0) {
                 listEl.innerHTML = `
@@ -3490,6 +3733,10 @@
 
                 const safeChapterAudioUrl = sanitizeVoiceAudioUrl(art.audioUrl || "");
                 const isChapterAudioLocked = Boolean(safeChapterAudioUrl) && Boolean(art.audioLocked === true) && isLocked;
+                const chapterStatusMeta = getStatusMeta(art);
+                const chapterVisibilityBadgeHtml = (isAdminPreview && !isPubliclyPublished(art))
+                    ? `<span class="admin-status-badge ${chapterStatusMeta.status === 'admins_only' ? 'admin-status-badge--admins' : 'admin-status-badge--draft'}">${escapeHtml(chapterStatusMeta.shortLabel)}</span>`
+                    : "";
 
                 return `
                 <div class="chapter-item-block flex flex-col w-full min-w-0 rounded-2xl bg-white/90 dark:bg-[#151722]/90 border border-[var(--border)] dark:border-white/10 hover:border-[#b4532c]/50 dark:hover:border-[#f87171]/50 shadow-2xs hover:shadow-md hover:bg-[#fff9f2] dark:hover:bg-[#1a1c28] transition-all duration-300 overflow-hidden">
@@ -3510,6 +3757,7 @@
                                 <span class="text-[9px] font-black uppercase text-[#b4532c] dark:text-[#f87171] font-english bg-[#b4532c]/10 dark:bg-[#f87171]/15 px-2 py-0.5 rounded-md">
                                     Chapter ${idx + 1}
                                 </span>
+                                ${chapterVisibilityBadgeHtml}
                                 ${safeChapterAudioUrl ? (
                                     isChapterAudioLocked
                                         ? buildLockedVoiceAudioPromptHtml(cleanArtTitle, art.id, { compact: true })
@@ -3575,7 +3823,7 @@
                         focusUnlockButton();
                     });
                 });
-            } else {
+            } else if (!isAdminPreview && isPubliclyPublished(parentBook)) {
                 attachChapterPrefetch();
             }
 
@@ -3962,13 +4210,77 @@
             initVoiceAudioPlayers(wrap);
         }
 
+        function getSavedReaderScale() {
+            try {
+                const storedScale = localStorage.getItem("wuas_reader_scale") || sessionStorage.getItem("wuas_reader_scale");
+                if (storedScale && !isNaN(parseFloat(storedScale))) {
+                    const parsed = parseFloat(storedScale);
+                    if (parsed >= 0.75 && parsed <= 1.55) return parsed;
+                }
+                const legacy = localStorage.getItem("nuqtha_reader_size_v2") || sessionStorage.getItem("nuqtha_reader_size_v2");
+                if (legacy && !isNaN(parseInt(legacy, 10))) {
+                    const parsedSize = parseInt(legacy, 10);
+                    if (parsedSize >= 14 && parsedSize <= 28) {
+                        return Math.max(0.80, Math.min(1.45, parsedSize / 18));
+                    }
+                }
+            } catch (_) {}
+            return 1.0;
+        }
+
+        function applyReaderScale(scale) {
+            const clamped = Math.max(0.80, Math.min(1.45, Math.round(scale * 1000) / 1000));
+            const formatted = clamped.toFixed(3);
+            try {
+                localStorage.setItem("wuas_reader_scale", formatted);
+                localStorage.setItem("nuqtha_reader_size_v2", Math.round(18 * clamped));
+            } catch (_) {
+                try {
+                    sessionStorage.setItem("wuas_reader_scale", formatted);
+                    sessionStorage.setItem("nuqtha_reader_size_v2", Math.round(18 * clamped));
+                } catch (_) {}
+            }
+            document.documentElement.style.setProperty("--reader-scale", formatted);
+            const contentEl = document.getElementById("art-content");
+            if (contentEl) {
+                contentEl.style.setProperty("--reader-scale", formatted);
+            }
+            // Remove hardcoded static font size so fluid CSS clamp works across mobile/tablet/desktop
+            document.documentElement.style.removeProperty("--article-font-size");
+            if (contentEl) {
+                contentEl.style.removeProperty("--article-font-size");
+            }
+            return clamped;
+        }
+
         async function renderArticle(article, allArticles = [], options = {}) {
-            if (!article || !isPubliclyPublished(article)) return;
-            allArticles = Array.isArray(allArticles) ? allArticles.filter(isPubliclyPublished) : [];
+            const isAdminPreview = Boolean(options?.isAdmin);
+            const authToken = typeof options?.authToken === "string" ? options.authToken : "";
+            const suppliedParentBook = options?.parentBook || null;
+            allArticles = Array.isArray(allArticles) ? allArticles.filter(item => canViewerAccessRecord(item, isAdminPreview)) : [];
+
+            const parentRefId = String(article?.bookId || article?.parentBookId || "").trim();
+            let parentBook = suppliedParentBook || allArticles.find(a => (isBookEntity(a) || isBookEditionDoc(a)) && (
+                (parentRefId && a.id === parentRefId) || isArticleInBook(article, a)
+            )) || (Array.isArray(FALLBACK_BOOKS) ? FALLBACK_BOOKS.find(b =>
+                (parentRefId && b.id === parentRefId) || isArticleInBook(article, b)
+            ) : null);
+
+            if (!article || !canViewerAccessRecord(article, isAdminPreview, parentBook)) return;
+
             const errorContainerEl = document.getElementById("page-error-container");
             if (errorContainerEl) {
                 errorContainerEl.classList.add("hidden");
                 errorContainerEl.innerHTML = "";
+            }
+            const articleViewEl = document.getElementById("standard-article-view");
+            const existingPreviewBanner = document.getElementById("reader-admin-preview-banner");
+            if (existingPreviewBanner) existingPreviewBanner.remove();
+            if (isAdminPreview && articleViewEl) {
+                const bannerHtml = buildAdminVisibilityBannerHtml(article, parentBook);
+                if (bannerHtml) {
+                    articleViewEl.insertAdjacentHTML("afterbegin", bannerHtml);
+                }
             }
             window.currentActiveArticle = article;
             const storyUrl = getStoryUrl(article);
@@ -3984,16 +4296,8 @@
                 });
             }
 
-            // Check if this article/chapter belongs to a parent book requiring unlock/purchase
-            const parentRefId = String(article.bookId || article.parentBookId || "").trim();
-            let parentBook = allArticles.find(a => (isBookEntity(a) || isBookEditionDoc(a)) && (
-                (parentRefId && a.id === parentRefId) || isArticleInBook(article, a)
-            )) || (Array.isArray(FALLBACK_BOOKS) ? FALLBACK_BOOKS.find(b =>
-                (parentRefId && b.id === parentRefId) || isArticleInBook(article, b)
-            ) : null);
-
             let isChapterLocked = false;
-            if (parentBook) {
+            if (parentBook && !isAdminPreview) {
                 const parentIsPremium = isPremiumBook(parentBook);
                 if (parentIsPremium) {
                     const unlocked = await isUserUnlockedForBook(parentBook);
@@ -4058,7 +4362,7 @@
                 });
             }
 
-            const resolvedParentBook = allArticles.find(a =>
+            const resolvedParentBook = parentBook || allArticles.find(a =>
                 (isBookEntity(a) || isBookEditionDoc(a)) && !isExcludedPublicRecord(a) && isArticleInBook(article, a)
             ) || (Array.isArray(FALLBACK_BOOKS) ? FALLBACK_BOOKS.find(b =>
                 !isExcludedPublicRecord(b) && isArticleInBook(article, b)
@@ -4216,7 +4520,9 @@
                 let siblingChapters = [];
                 if (resolvedParentBook || article.bookName || article.bookId || article.bookSlug) {
                     const cacheLookupKey = resolvedParentBook?.slug || resolvedParentBook?.bookSlug || article.bookSlug || resolvedParentBook?.id || article.bookId || article.parentBookId;
-                    const cachedList = cacheLookupKey ? readBookChapterListCache(cacheLookupKey) : [];
+                    const cachedList = (cacheLookupKey && (!resolvedParentBook || isPubliclyPublished(resolvedParentBook)))
+                        ? readBookChapterListCache(cacheLookupKey)
+                        : [];
                     if (Array.isArray(cachedList) && cachedList.length > 0) {
                         siblingChapters = resolvedParentBook
                             ? filterAndSortChapters(resolvedParentBook, cachedList)
@@ -4236,7 +4542,10 @@
                             });
                         }
                     }
-                    siblingChapters = (siblingChapters || []).filter(c => c && !isExcludedPublicRecord(c) && !isBookEntity(c) && !isBookEditionDoc(c));
+                    siblingChapters = (siblingChapters || []).filter(c =>
+                        c && !isBookEntity(c) && !isBookEditionDoc(c) &&
+                        canViewerAccessRecord(c, isAdminPreview, resolvedParentBook || null)
+                    );
                 }
 
                 const curIdx = siblingChapters.findIndex(c => c.id === article.id);
@@ -4279,19 +4588,9 @@
             const contentEl = document.getElementById('art-content');
             if (!contentEl) return;
 
-            let savedUserFontSize = null;
-            try {
-                savedUserFontSize = localStorage.getItem("nuqtha_reader_size_v2") || sessionStorage.getItem("nuqtha_reader_size_v2");
-            } catch (_) {}
-            const defaultSize = window.matchMedia("(max-width: 640px)").matches ? 16 : 18;
-            let currentReaderSize = savedUserFontSize ? parseInt(savedUserFontSize, 10) : defaultSize;
-            if (isNaN(currentReaderSize) || currentReaderSize < 15 || currentReaderSize > 26) {
-                currentReaderSize = defaultSize;
-            }
-            const effectiveSize = `${currentReaderSize}px`;
-
-            contentEl.style.setProperty("--article-font-size", effectiveSize);
-            document.documentElement.style.setProperty("--article-font-size", effectiveSize);
+            // Apply responsive fluid reader scale
+            const activeScale = getSavedReaderScale();
+            applyReaderScale(activeScale);
             // Safe declaration and definition of contentStyle with fallback
             const contentStyleParts = [];
             if (article.contentColor && article.contentColor !== "#2b2118" && article.contentColor !== "#333333") {
@@ -4303,7 +4602,11 @@
             // If article content was not loaded (e.g. from lightweight feed), fetch full body content unless caller already fetched or is streaming it
             if (!options.skipBodyFetch && !hasUsableBody(article) && article.id) {
                 try {
-                    const fullDoc = await fetchTargetDocument(article.id, undefined, { forceRetry: Boolean(options.forceRetry) });
+                    const fullDoc = await fetchTargetDocument(article.id, undefined, {
+                        forceRetry: Boolean(options.forceRetry),
+                        allowRestricted: isAdminPreview,
+                        authToken
+                    });
                     if (fullDoc) {
                         const fullBody = getPrimaryBodyText(fullDoc);
                         if (fullBody) article.content = fullBody;
@@ -4373,13 +4676,17 @@
                         clearFirestoreRateLimit({ scope: "all" });
                         lastFetchErrorState = { rateLimited: false, failed: false };
                         try {
-                            const refreshed = await fetchTargetDocument(article.id, undefined, { forceRetry: true });
+                            const refreshed = await fetchTargetDocument(article.id, undefined, {
+                                forceRetry: true,
+                                allowRestricted: isAdminPreview,
+                                authToken
+                            });
                             if (refreshed && (hasUsableBody(refreshed) || getFallbackBodyText(refreshed))) {
-                                await renderArticle(refreshed, allArticles, { skipBodyFetch: true });
+                                await renderArticle(refreshed, allArticles, { ...options, skipBodyFetch: true });
                                 return;
                             }
                         } catch (_) {}
-                        await renderArticle(article, allArticles, { skipBodyFetch: true });
+                        await renderArticle(article, allArticles, { ...options, skipBodyFetch: true });
                     });
                 }
                 return;
@@ -4568,8 +4875,9 @@
                 .join('') + (isExcerptFallback ? `<p class="mt-4 text-xs text-[var(--text-muted)] italic font-english">Showing article summary — full article text has not been added to this record yet.</p>` : "");
 
             // 3-Stage Reading Activity Tracker (Instant View, 5s Engaged, 80% Full Read) + Server-Side View Counter
-            if ((hasUsableBody(article) || isExcerptFallback) && !checkIsRateLimited({ scope: "background" })) {
-                const activeParentBook = parentBook || resolvedParentBook || null;
+            const activeParentBook = parentBook || resolvedParentBook || null;
+            const isPublicForTracking = isPubliclyPublished(article) && (!activeParentBook || isPubliclyPublished(activeParentBook));
+            if (isPublicForTracking && (hasUsableBody(article) || isExcerptFallback) && !checkIsRateLimited({ scope: "background" })) {
                 const isChapterView = Boolean(
                     activeParentBook ||
                     isChapter(article) ||
@@ -5095,37 +5403,21 @@
         function setupFontSizeControls() {
             const decBtns = document.querySelectorAll(".font-decrease-btn, #font-decrease-btn");
             const incBtns = document.querySelectorAll(".font-increase-btn, #font-increase-btn");
-            const contentEl = document.getElementById("art-content");
 
-            const defaultSize = window.matchMedia("(max-width: 640px)").matches ? 16 : 18;
-            let saved = null;
-            try {
-                saved = localStorage.getItem("nuqtha_reader_size_v2") || sessionStorage.getItem("nuqtha_reader_size_v2");
-            } catch (_) {}
-            let currentSize = saved ? parseInt(saved, 10) : defaultSize;
-            if (isNaN(currentSize) || currentSize < 15 || currentSize > 26) {
-                currentSize = defaultSize;
-            }
+            let currentScale = getSavedReaderScale();
 
-            function updateSize(sz) {
-                currentSize = Math.max(15, Math.min(26, sz));
-                try {
-                    localStorage.setItem("nuqtha_reader_size_v2", currentSize);
-                } catch (err) {
-                    try { sessionStorage.setItem("nuqtha_reader_size_v2", currentSize); } catch (_) {}
-                }
-                document.documentElement.style.setProperty("--article-font-size", `${currentSize}px`);
-                if (contentEl) contentEl.style.setProperty("--article-font-size", `${currentSize}px`);
+            function updateScale(newScale) {
+                currentScale = applyReaderScale(newScale);
             }
 
             decBtns.forEach(btn => {
-                if (btn) btn.onclick = () => updateSize(currentSize - 1);
+                if (btn) btn.onclick = () => updateScale(currentScale - 0.06);
             });
             incBtns.forEach(btn => {
-                if (btn) btn.onclick = () => updateSize(currentSize + 1);
+                if (btn) btn.onclick = () => updateScale(currentScale + 0.06);
             });
 
-            updateSize(currentSize);
+            updateScale(currentScale);
         }
 
         function setupTheme() {
