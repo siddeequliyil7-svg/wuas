@@ -5,7 +5,23 @@
   "rewrites": [
     {
       "source": "/webhook/whatsapp",
-      "destination": "/api/webhook/whatsapp"
+      "destination": "/api/whatsapp?action=webhook"
+    },
+    {
+      "source": "/api/webhook/whatsapp",
+      "destination": "/api/whatsapp?action=webhook"
+    },
+    {
+      "source": "/api/whatsapp/start",
+      "destination": "/api/whatsapp?action=start"
+    },
+    {
+      "source": "/api/whatsapp/status",
+      "destination": "/api/whatsapp?action=status"
+    },
+    {
+      "source": "/api/whatsapp/complete",
+      "destination": "/api/whatsapp?action=complete"
     },
     {
       "source": "/story/:bookSlug/:chapterSlug",
@@ -132,6 +148,30 @@
       "source": "/admin/",
       "headers": [
         { "key": "Cache-Control", "value": "no-store, no-cache, must-revalidate, max-age=0" }
+      ]
+    },
+    {
+      "source": "/index.html",
+      "headers": [
+        { "key": "Cache-Control", "value": "no-cache, must-revalidate, max-age=0" }
+      ]
+    },
+    {
+      "source": "/article.html",
+      "headers": [
+        { "key": "Cache-Control", "value": "no-cache, must-revalidate, max-age=0" }
+      ]
+    },
+    {
+      "source": "/book/(.*)",
+      "headers": [
+        { "key": "Cache-Control", "value": "no-cache, must-revalidate, max-age=0" }
+      ]
+    },
+    {
+      "source": "/story/(.*)",
+      "headers": [
+        { "key": "Cache-Control", "value": "no-cache, must-revalidate, max-age=0" }
       ]
     },
     {

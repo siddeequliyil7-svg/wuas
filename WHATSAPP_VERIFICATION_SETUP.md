@@ -30,7 +30,7 @@ No composite indexes are required for these three collections. All three deny di
 
 ## 3. Meta WhatsApp Cloud API Setup
 1. Open your Meta App → **WhatsApp → Configuration**.
-2. Set Callback URL to: `https://<your-domain>/webhook/whatsapp` (rewritten to `/api/webhook/whatsapp`).
+2. Set Callback URL to: `https://<your-domain>/webhook/whatsapp` (rewritten to `/api/whatsapp?action=webhook`).
 3. Paste your `WA_VERIFY_TOKEN` and click **Verify and Save**.
 4. Subscribe to the `messages` webhook field.
 5. Subscribe the app to your WhatsApp Business Account (WABA).

@@ -1,6 +1,6 @@
 /**
  * WUAS — Passwordless WhatsApp Reverse OTP Authentication UI
- * Connects to /api/whatsapp/start, /status, and /complete,
+ * Connects to /api/whatsapp?action=start, status, and complete,
  * then signs into Firebase Auth via signInWithWhatsAppCustomToken().
  */
 
@@ -173,7 +173,7 @@ export function initWhatsAppAuthPanel({ onError, onClearError, onAuthenticated }
             }
             inFlight = true;
             try {
-                const resp = await fetch("/api/whatsapp/status", {
+                const resp = await fetch("/api/whatsapp?action=status", {
                     method: "GET",
                     headers: {
                         "Authorization": `Bearer ${session.statusToken}`
@@ -190,7 +190,7 @@ export function initWhatsAppAuthPanel({ onError, onClearError, onAuthenticated }
                 if (data.status === "verified") {
                     stopWhatsAppAuthPolling();
                     if (pollStatusEl) pollStatusEl.textContent = "Verified! Completing sign-in…";
-                    const completeResp = await fetch("/api/whatsapp/complete", {
+                    const completeResp = await fetch("/api/whatsapp?action=complete", {
                         method: "POST",
                         headers: {
                             "Authorization": `Bearer ${session.statusToken}`
@@ -253,7 +253,7 @@ export function initWhatsAppAuthPanel({ onError, onClearError, onAuthenticated }
         try {
             startBtn.disabled = true;
             startBtn.textContent = "Preparing WhatsApp link…";
-            const resp = await fetch("/api/whatsapp/start", {
+            const resp = await fetch("/api/whatsapp?action=start", {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
                 credentials: "same-origin",

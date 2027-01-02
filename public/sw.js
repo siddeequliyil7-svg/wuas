@@ -1,4 +1,4 @@
-const CACHE = "wuas-shell-v18";
+const CACHE = "wuas-shell-v19";
 const OFFLINE = "/offline.html";
 const CODE_ASSET_REGEX = /\.(?:m?js|css|json|webmanifest)$/i;
 const BYPASS_PATH_REGEX = /^\/(?:@vite|@fs|@id|@react-refresh|node_modules|__vite|api\/)/;
@@ -21,7 +21,7 @@ self.addEventListener("install", (event) => {
   event.waitUntil((async () => {
     const cache = await caches.open(CACHE);
     const results = await Promise.allSettled(precacheUrls.map(async (url) => {
-      const response = await fetch(url);
+      const response = await fetch(url, { cache: "no-store" });
       if (!response.ok) throw new Error(`Precache request failed (${response.status}): ${url}`);
       await cache.put(url, response);
     }));

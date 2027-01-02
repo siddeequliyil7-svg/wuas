@@ -4,6 +4,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { createService, maskPhoneNumber } from "../server/core.js";
+import { createWhatsAppHandler } from "../api/whatsapp.js";
 import { buildUsersCsv, filterSortPaginateUsers, maskPhoneForAdmin } from "../js/analytics-core.js";
 
 function setup({ allowLogin = "false", logs = [] } = {}) {
@@ -189,7 +190,7 @@ test("existing account login allowed only when ALLOW_WHATSAPP_LOGIN=true", async
 test("vercel.json, env, firestore rules/indexes, and admin analytics integration", () => {
   const vercel = JSON.parse(fs.readFileSync(path.resolve("vercel.json"), "utf8"));
   assert.equal(vercel.rewrites[0].source, "/webhook/whatsapp");
-  assert.equal(vercel.rewrites[0].destination, "/api/webhook/whatsapp");
+  assert.equal(vercel.rewrites[0].destination, "/api/whatsapp?action=webhook");
 
   const envExample = fs.readFileSync(path.resolve(".env.example"), "utf8");
   for (const key of [
@@ -239,4 +240,100 @@ test("vercel.json, env, firestore rules/indexes, and admin analytics integration
   const adminHtml = fs.readFileSync(path.resolve("admin.html"), "utf8");
   assert.match(adminHtml, /value="whatsapp"/);
   assert.match(adminHtml, /Method \/ Status/);
+});
+
+function countApiFiles(dirPath) {
+  let count = 0;
+  for (const entry of fs.readdirSync(dirPath, { withFileTypes: true })) {
+    const full = path.join(dirPath, entry.name);
+    if (entry.isDirectory()) count += countApiFiles(full);
+    else if (entry.isFile()) count += 1;
+  }
+  return count;
+}
+
+test("Vercel Hobby serverless function limit (<= 12) and consolidated /api/whatsapp handler", async () => {
+  const apiCount = countApiFiles(path.resolve("api"));
+  assert.ok(apiCount <= 12, `Expected <= 12 files under api/, found ${apiCount}`);
+  assert.equal(fs.existsSync(path.resolve("api/get-chapter.js")), false);
+  assert.equal(fs.existsSync(path.resolve("api/whatsapp/start.js")), false);
+  assert.equal(fs.existsSync(path.resolve("api/webhook/whatsapp.js")), false);
+
+  const { s } = setup();
+  const wa = createWhatsAppHandler({
+    getService: () => s,
+    createCustomToken: async (uid) => `custom-tok-${uid}`
+  });
+
+  // 1. Webhook handshake via rewritten /webhook/whatsapp?action=webhook
+  const handshakeReq = new Request("https://nuqtha.vercel.app/api/whatsapp?action=webhook&hub.mode=subscribe&hub.verify_token=v&hub.challenge=98765");
+  const handshakeRes = await wa.GET(handshakeReq);
+  assert.equal(handshakeRes.status, 200);
+  assert.equal(await handshakeRes.text(), "98765");
+
+  // 2. Start verification (?action=start)
+  const startReq = new Request("https://nuqtha.vercel.app/api/whatsapp?action=start", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "x-real-ip": "1.2.3.4" },
+    body: JSON.stringify({ name: "Aisha", email: "aisha@gmail.com", phone: "9876543210", country: "IN" })
+  });
+  const startRes = await wa.POST(startReq);
+  assert.equal(startRes.status, 200);
+  const startJson = await startRes.json();
+  assert.ok(startJson.statusToken);
+  assert.ok(startJson.waUrl.includes("wa.me"));
+  const setCookie = startRes.headers.get("set-cookie") || "";
+  const sidMatch = /wa_sid=([a-f0-9]+)/.exec(setCookie);
+  assert.ok(sidMatch && sidMatch[1]);
+  assert.match(setCookie, /Path=\/api\/whatsapp/);
+
+  // 3. Meta signed webhook POST (?action=webhook)
+  const webhookPayload = Buffer.from(JSON.stringify({
+    entry: [{
+      id: "WABA",
+      changes: [{
+        value: {
+          metadata: { phone_number_id: "PN" },
+          messages: [{
+            id: "msg-consolidated-1",
+            from: "919876543210",
+            type: "text",
+            text: { body: new URL(startJson.waUrl).searchParams.get("text") }
+          }]
+        }
+      }]
+    }]
+  }));
+  const sig = "sha256=" + crypto.createHmac("sha256", "s").update(webhookPayload).digest("hex");
+  const webhookReq = new Request("https://nuqtha.vercel.app/api/whatsapp?action=webhook", {
+    method: "POST",
+    headers: { "x-hub-signature-256": sig },
+    body: webhookPayload
+  });
+  const webhookRes = await wa.POST(webhookReq);
+  assert.equal(webhookRes.status, 200);
+
+  // 4. Status polling (?action=status)
+  const statusReq = new Request("https://nuqtha.vercel.app/api/whatsapp?action=status", {
+    method: "GET",
+    headers: { Authorization: `Bearer ${startJson.statusToken}` }
+  });
+  const statusRes = await wa.GET(statusReq);
+  assert.equal(statusRes.status, 200);
+  assert.equal((await statusRes.json()).status, "verified");
+
+  // 5. Complete sign-in (?action=complete)
+  const completeReq = new Request("https://nuqtha.vercel.app/api/whatsapp?action=complete", {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${startJson.statusToken}`,
+      Cookie: `wa_sid=${sidMatch[1]}`,
+      Host: "nuqtha.vercel.app",
+      Origin: "https://nuqtha.vercel.app"
+    }
+  });
+  const completeRes = await wa.POST(completeReq);
+  assert.equal(completeRes.status, 200);
+  const completeJson = await completeRes.json();
+  assert.match(completeJson.firebaseToken, /^custom-tok-/);
 });
