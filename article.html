@@ -151,10 +151,13 @@
         #art-content img,
         .article-image-wrap img {
             display: block !important;
+            width: auto !important;
             max-width: 100% !important;
             height: auto !important;
-            margin: 1.75rem auto !important;
-            border-radius: 1rem !important;
+            max-height: 460px;
+            object-fit: contain;
+            margin: 1.5rem auto !important;
+            border-radius: 12px !important;
         }
 
         #art-share-bar .article-share-button {
@@ -503,7 +506,7 @@
                                 <span id="art-author" class="text-base sm:text-lg font-bold text-[var(--text)] dark:text-white font-['Anek_Malayalam'] tracking-wide group-hover/author:text-[#b4532c] dark:group-hover/author:text-[#f87171] group-hover/author:underline transition-colors"></span>
                             </div>
                             <div id="art-transcription-container" class="hidden flex items-center gap-2 flex-wrap text-xs font-semibold">
-                                <span class="text-[#8c7a6b] dark:text-[#a0aec0]">📝 Transcription:</span>
+                                <span class="text-[#8c7a6b] dark:text-[#a0aec0]">📝 കേട്ടെഴുത്ത്:</span>
                                 <span id="art-transcription" class="font-bold text-[var(--text)] dark:text-slate-200 font-['Anek_Malayalam']"></span>
                             </div>
                         </div>
@@ -512,8 +515,8 @@
             </div>
 
             <!-- Optional Article Cover Image -->
-            <div id="art-image-wrapper" class="hidden rounded-2xl sm:rounded-3xl overflow-hidden border border-[var(--border)] dark:border-white/10 shadow-sm">
-                <img id="art-image" src="" alt="" class="article-cover-image w-full object-cover rounded-2xl" width="1200" height="675" loading="eager" decoding="async" data-nuqtha-cover="true">
+            <div id="art-image-wrapper" class="hidden my-6 rounded-[12px] overflow-hidden border border-[var(--border)] dark:border-white/10 bg-[var(--surface)] shadow-sm">
+                <img id="art-image" src="" alt="" class="article-cover-image w-full h-auto max-h-[460px] object-contain rounded-[12px]" width="1200" height="675" loading="eager" decoding="async" data-nuqtha-cover="true">
             </div>
 
             <!-- Prominent Article Excerpt / Lead Intro Container -->
@@ -1568,7 +1571,7 @@
                     ? `/story/${encodeURIComponent(bookSlug)}/${encodeURIComponent(chapterSlug)}`
                     : getStoryUrl({ ...chapter, bookId: lightData.id, bookName: lightData.title, bookSlug });
                 const chTrans = typeof chapter.transcription === "string" ? chapter.transcription.trim() : "";
-                return `<a href="${href}" data-article-id="${escapeHtml(chapter.id || "")}" class="chapter-card-link book-light-chapter-row">${chapterImage}<div><span class="book-light-chapter-number">Chapter ${index + 1}</span><h4>${escapeHtml(chapterTitle)}</h4><p class="chapter-author">${escapeHtml(chapter.author || author)}</p>${chTrans ? `<p class="text-[10px] text-[#8c7a6b] dark:text-[#94a3b8] mt-0.5">📝 Transcription (കേട്ടെഴുത്ത്): ${escapeHtml(chTrans)}</p>` : ""}</div></a>`;
+                return `<a href="${href}" data-article-id="${escapeHtml(chapter.id || "")}" class="chapter-card-link book-light-chapter-row">${chapterImage}<div><span class="book-light-chapter-number">Chapter ${index + 1}</span><h4>${escapeHtml(chapterTitle)}</h4><p class="chapter-author">${escapeHtml(chapter.author || author)}</p>${chTrans ? `<p class="text-[10px] text-[#8c7a6b] dark:text-[#94a3b8] mt-0.5">📝 കേട്ടെഴുത്ത്: ${escapeHtml(chTrans)}</p>` : ""}</div></a>`;
             }).join("") : "";
             const authorInitial = getEnglishInitial(lightData.author);
 
@@ -1594,8 +1597,8 @@
                         </div>
                         <div class="book-v2-copy">
                             <h1 id="book-hero-title" class="book-v2-title">${title}</h1>
-                            <div class="book-v2-author-row"><span class="book-v2-avatar"><span>${authorInitial}</span></span><div><strong class="book-v2-author-name">${author}</strong><div class="book-v2-author-role">Author</div></div></div>
-                            ${transcription ? `<div class="book-v2-transcription flex items-center gap-1.5 text-xs sm:text-sm font-semibold text-[var(--book-hero-muted)]"><span aria-hidden="true">📝</span><span>കേട്ടെഴുത്ത് (Transcription):</span><strong class="text-[var(--book-hero-text)] font-['Anek_Malayalam']">${transcription}</strong></div>` : ""}
+                            <div class="book-v2-author-row"><span class="book-v2-avatar"><span>${authorInitial}</span></span><div><strong class="book-v2-author-name">${author}</strong><div class="book-v2-author-role">രചയിതാവ്</div></div></div>
+                            ${transcription ? `<div class="book-v2-transcription flex items-center gap-1.5 text-xs sm:text-sm font-semibold text-[var(--book-hero-muted)]"><span aria-hidden="true">📝</span><span>കേട്ടെഴുത്ത്:</span><strong class="text-[var(--book-hero-text)] font-['Anek_Malayalam']">${transcription}</strong></div>` : ""}
                             <div class="book-v2-meta">${date ? `<span>${date}</span><span class="book-v2-meta-dot" aria-hidden="true"></span>` : ""}<span>${Math.max(0, Number(lightData.chapterCount) || 0)} Chapters</span></div>
                             ${introMarkup}
                         </div>
@@ -3515,14 +3518,14 @@
                                             <a href="${authorUrl}" class="book-v2-author-name">
                                                 ${cleanAuthor}
                                             </a>
-                                            <span class="book-v2-author-role">Author</span>
+                                            <span class="book-v2-author-role">രചയിതാവ്</span>
                                         </div>
                                     </div>
 
                                     ${cleanTranscription ? `
                                         <div class="book-v2-transcription flex items-center gap-1.5 text-xs sm:text-sm font-semibold text-[var(--book-hero-muted)]">
                                             <span aria-hidden="true">📝</span>
-                                            <span>കേട്ടെഴുത്ത് (Transcription):</span>
+                                            <span>കേട്ടെഴുത്ത്:</span>
                                             <strong class="text-[var(--book-hero-text)] font-['Anek_Malayalam']">${cleanTranscription}</strong>
                                         </div>
                                     ` : ''}
@@ -3775,7 +3778,7 @@
                                     ${cleanExcerpt}
                                 </p>
                             ` : ""}
-                            ${art.transcription ? `<p class="wuas-chapter-body text-[10px] text-[#8c7a6b] dark:text-[#94a3b8]">📝 കേട്ടെഴുത്ത് (Transcription): ${escapeHtml(art.transcription)}</p>` : ""}
+                            ${art.transcription ? `<p class="wuas-chapter-body text-[10px] text-[#8c7a6b] dark:text-[#94a3b8]">📝 കേട്ടെഴുത്ത്: ${escapeHtml(art.transcription)}</p>` : ""}
                         </div>
                         <div class="wuas-chapter-body flex shrink-0 items-center pr-1 sm:pr-2 text-[#b4532c] dark:text-[#f87171]">
                             ${isLocked ? `
@@ -4862,8 +4865,8 @@
                         if (!url) return "";
                         return `
                             <figure class="article-image-wrap my-6">
-                                <img src="${escapeHtml(url)}" alt="${escapeHtml(caption)}" class="w-full h-auto rounded-2xl mx-auto block shadow-sm" width="1200" height="800" style="aspect-ratio:3/2;object-fit:contain;background:var(--surface)" loading="eager" fetchpriority="high" decoding="async">
-                                ${caption && caption !== "ചിത്രം" ? `<figcaption class="p-2 text-center text-xs text-[#8c7a6b] dark:text-[#94a3b8]">${escapeHtml(caption)}</figcaption>` : ''}
+                                <img src="${escapeHtml(url)}" alt="${escapeHtml(caption)}" class="w-auto max-w-full h-auto max-h-[460px] rounded-[12px] mx-auto block shadow-sm" width="1200" height="800" style="object-fit:contain;background:var(--surface)" loading="eager" fetchpriority="high" decoding="async">
+                                ${caption && caption !== "ചിത്രം" ? `<figcaption class="mt-2 px-2 text-center text-xs text-[#8c7a6b] dark:text-[#94a3b8]">${escapeHtml(caption)}</figcaption>` : ''}
                             </figure>
                         `;
                     }

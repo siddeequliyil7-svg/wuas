@@ -5346,29 +5346,42 @@ body.dark-mode .wuas-audio-speed-btn:hover {
     color: #7dd3fc;
 }
 
-/* Responsive, Centered & Rounded Article Images */
+/* Responsive, Centered & Rounded Article Images (Full-Frame, No Horizontal Cropping) */
 .article-body img,
 #art-content img,
 .article-image-wrap img,
 .article-img-wrap img {
     display: block !important;
+    width: auto !important;
     max-width: 100% !important;
     height: auto !important;
-    margin: 1.75rem auto !important;
-    border-radius: 1rem !important;
+    max-height: 460px;
+    object-fit: contain;
+    margin: 1.5rem auto !important;
+    border-radius: 12px !important;
     box-shadow: 0 4px 20px -2px rgba(0, 0, 0, 0.08);
 }
 
-.article-cover-image {
-    aspect-ratio: 16 / 9;
-    height: 200px;
-    object-fit: cover;
+#art-image-wrapper {
+    margin: 1.5rem 0;
+    border-radius: 12px;
+    background: var(--surface);
 }
 
-@media (min-width: 768px) {
-    .article-cover-image {
-        height: 450px;
-    }
+html.dark #art-image-wrapper,
+body.dark-mode #art-image-wrapper {
+    background: rgba(15, 23, 42, 0.55);
+}
+
+.article-cover-image {
+    display: block;
+    width: 100%;
+    height: auto;
+    max-height: 460px;
+    object-fit: contain;
+    object-position: center;
+    border-radius: 12px;
+    margin: 0 auto;
 }
 
 /* Mobile Side Padding & Overflow Control */
@@ -6273,7 +6286,7 @@ body.wuas-body {
     width: 100%;
     max-width: 480px;
     margin: 0 auto;
-    padding: 16px 14px calc(var(--wuas-nav-h) + 32px + env(safe-area-inset-bottom, 0px));
+    padding: 16px 14px calc(var(--wuas-nav-h) + 40px + env(safe-area-inset-bottom, 0px));
     background: var(--wuas-bg);
     min-height: calc(100svh - var(--wuas-header-h));
 }
@@ -6887,12 +6900,22 @@ body.dark-mode .compact-recent-card.wuas-editorial-row:last-child {
 
 .wuas-editorial-row-thumb {
     position: relative;
-    width: 92px;
-    height: 70px;
-    border-radius: 12px;
+    width: 96px;
+    aspect-ratio: 4 / 3;
+    height: auto;
+    border-radius: 10px;
+    border: 1px solid var(--wuas-border);
     overflow: hidden;
     flex-shrink: 0;
     background: var(--wuas-primary-soft);
+}
+
+.wuas-editorial-row-thumb img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    object-position: center 20%;
+    display: block;
 }
 
 .wuas-editorial-author-row {
@@ -7020,7 +7043,7 @@ body.dark-mode .wuas-darses-base-icon {
     width: 100%;
     max-width: 480px;
     margin: 0 auto;
-    padding: 18px 16px calc(var(--wuas-nav-h) + 34px + env(safe-area-inset-bottom, 0px));
+    padding: 18px 16px calc(var(--wuas-nav-h) + 42px + env(safe-area-inset-bottom, 0px));
     display: flex;
     flex-direction: column;
     align-items: center;
@@ -7409,9 +7432,9 @@ body.dark-mode .wuas-social-icon-link:hover {
 }
 
 .wuas-update-thumb {
-    width: 88px;
+    width: 96px;
     aspect-ratio: 4 / 3;
-    border-radius: 8px;
+    border-radius: 10px;
     overflow: hidden;
     flex-shrink: 0;
     background: #18181b;
@@ -7426,7 +7449,7 @@ body.dark-mode .wuas-social-icon-link:hover {
     width: 100%;
     height: 100%;
     object-fit: cover;
-    object-position: center;
+    object-position: center 20%;
     display: block;
 }
 
@@ -7436,33 +7459,34 @@ body.dark-mode .wuas-social-icon-link:hover {
     opacity: 0.75;
 }
 
-/* ── Fixed Rounded Floating Bottom Navigation Bar (64px + safe-area) ── */
+/* ── Fixed Docked Bottom Navigation Bar (Opaque surface prevents scroll bleed-through) ── */
 .wuas-bottom-nav {
     position: fixed;
     left: 50%;
     transform: translateX(-50%);
-    bottom: calc(10px + env(safe-area-inset-bottom, 0px));
-    width: calc(100% - 20px);
-    max-width: 460px;
-    min-height: var(--wuas-nav-h);
-    z-index: 45;
+    bottom: 0;
+    width: 100%;
+    max-width: 480px;
+    min-height: calc(var(--wuas-nav-h) + env(safe-area-inset-bottom, 0px));
+    z-index: 50;
+    isolation: isolate;
     display: grid;
     grid-template-columns: repeat(5, minmax(0, 1fr));
     align-items: center;
-    padding: 6px;
-    border-radius: 22px;
-    background: rgba(255, 255, 255, 0.96);
-    backdrop-filter: blur(20px);
-    -webkit-backdrop-filter: blur(20px);
-    border: 1px solid var(--wuas-border);
-    box-shadow: 0 12px 30px -10px rgba(18, 48, 59, 0.22), 0 2px 8px rgba(18, 48, 59, 0.06);
+    padding: 6px 8px calc(8px + env(safe-area-inset-bottom, 0px));
+    border-radius: 20px 20px 0 0;
+    background: var(--wuas-surface);
+    border-top: 1px solid var(--wuas-border);
+    border-left: 1px solid var(--wuas-border);
+    border-right: 1px solid var(--wuas-border);
+    box-shadow: 0 -8px 28px -12px rgba(18, 48, 59, 0.18), 0 -1px 6px rgba(18, 48, 59, 0.05);
 }
 
 html.dark .wuas-bottom-nav,
 body.dark-mode .wuas-bottom-nav {
-    background: rgba(19, 35, 43, 0.96);
-    border-color: rgba(156, 180, 188, 0.18);
-    box-shadow: 0 16px 36px -8px rgba(0, 0, 0, 0.6);
+    background: var(--wuas-surface);
+    border-color: rgba(156, 180, 188, 0.22);
+    box-shadow: 0 -10px 32px -10px rgba(0, 0, 0, 0.7);
 }
 
 .wuas-bottom-item {
@@ -7472,16 +7496,20 @@ body.dark-mode .wuas-bottom-nav {
     align-items: center;
     justify-content: center;
     gap: 3px;
+    min-width: 0;
     min-height: 48px;
     padding: 5px 2px;
     border: 0;
     background: transparent;
-    border-radius: 16px;
+    border-radius: 14px;
     color: var(--wuas-muted);
     font-family: 'Noto Sans Malayalam', system-ui, sans-serif;
     font-size: 0.68rem;
     font-weight: 500;
     line-height: 1.1;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
     cursor: pointer;
     transition: color 0.16s ease, background-color 0.16s ease;
 }
@@ -9639,7 +9667,7 @@ body.dark-mode .wuas-update-thumb--light {
 }
 
 .wuas-home-dark-inner {
-    padding: 24px 16px 26px;
+    padding: 24px 16px 32px;
     background: #0b0b0c;
 }
 
@@ -9672,8 +9700,8 @@ body.dark-mode .wuas-update-thumb--light {
     align-items: center;
     gap: 3px;
     min-height: 44px;
-    padding: 0 4px 0 12px;
-    margin-block: -10px;
+    padding: 6px 4px 6px 12px;
+    margin-block: 0;
     border: 0;
     background: transparent;
     color: #d4d4d8;

@@ -4985,7 +4985,7 @@ function buildCompactRecentCard(art, theme = null) {
     const authorInitial = authorName.trim().charAt(0) || "W";
     const authorPhoto = (art && art.authorPhoto) || getAuthorPhoto(authorName, siteAuthorsMap) || "";
     const catText = categoryLabel(art.category || "Article");
-    const compactImage = buildCardImageMarkup(art, "w-full h-full object-cover transition-transform duration-500 group-hover:scale-[1.04]", cleanTitle, 320, 240, false, "");
+    const compactImage = buildCardImageMarkup(art, "w-full h-full object-cover object-[50%_20%] transition-transform duration-500 group-hover:scale-[1.04]", cleanTitle, 320, 240, false, "");
     const hasSlotSource = hasPendingOrImmediateCardImage(art);
 
     return `
