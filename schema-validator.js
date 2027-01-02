@@ -727,10 +727,28 @@ export function validateAndSanitizeArticleForSave(raw, options = {}) {
             ? (rawTypeVal === "free" || rawTypeVal === "premium" ? rawTypeVal.toUpperCase() : "BOOK")
             : (raw.type || "ARTICLE");
 
-    // 11. Date string
+    // 11. Date string & Free vs Premium normalization
     const date = sanitizeString(raw.date, 30, new Date().toLocaleDateString("en-GB"));
-    const isPremium = Boolean(raw.isPremium === true || (typeof raw.category === "string" && raw.category.toLowerCase().includes("premium")));
-    const price = !isNaN(raw.price) && Number(raw.price) >= 0 ? Number(raw.price) : 0;
+    const rawPriceNum = raw.price !== undefined && raw.price !== null && String(raw.price).trim() !== ""
+        ? Number(raw.price)
+        : NaN;
+    const hasPositivePrice = Number.isFinite(rawPriceNum) && rawPriceNum > 0;
+    const accessSignals = [raw.type, raw.bookType, raw.accessType]
+        .map(v => String(v || "").trim().toLowerCase())
+        .filter(Boolean);
+    const hasExplicitFreeSave = raw.isPaid === false || raw.isPremium === false ||
+        (accessSignals.includes("free") && raw.isPaid !== true && raw.isPremium !== true) ||
+        (raw.price === 0 && raw.isPaid !== true && raw.isPremium !== true && !accessSignals.some(v => v === "premium" || v === "paid"));
+    const isPremium = hasExplicitFreeSave
+        ? false
+        : Boolean(
+            raw.isPaid === true ||
+            raw.isPremium === true ||
+            accessSignals.some(v => v === "premium" || v === "paid") ||
+            hasPositivePrice
+        );
+    const isPaid = isPremium;
+    const price = isPremium ? (hasPositivePrice ? rawPriceNum : 0) : 0;
     const apkUrl = sanitizeUrl(raw.apkUrl, "");
     const videoUrl = sanitizeUrl(raw.videoUrl || raw.youtubeUrl || "", "");
     const rawAudioCandidate = sanitizeUrl(raw.audioUrl || "", "");
@@ -756,6 +774,7 @@ export function validateAndSanitizeArticleForSave(raw, options = {}) {
             const tag = sanitizeString(rawTag, 60, "").trim();
             const tagKey = tag.toLowerCase();
             if (!tag || seenTags.has(tagKey)) continue;
+            if (!isPremium && /\b(?:premium|paid)\b/i.test(tagKey)) continue;
             seenTags.add(tagKey);
             tags.push(tag);
             if (tags.length === 20) break;
@@ -797,9 +816,12 @@ export function validateAndSanitizeArticleForSave(raw, options = {}) {
         featuredTitle,
         featuredInTopic: Boolean(raw.featuredInTopic === true),
         type,
+        bookType: isExplicitBook ? (isPremium ? "premium" : "free") : sanitizeString(raw.bookType || "", 40, ""),
+        accessType: isExplicitBook ? (isPremium ? "premium" : "free") : sanitizeString(raw.accessType || "", 40, ""),
         isBook: isExplicitBook,
         isChapter: isExplicitChapter,
         isPremium,
+        isPaid,
         price,
         apkUrl,
         ...(videoUrl ? { videoUrl, youtubeUrl: videoUrl } : {}),
@@ -952,8 +974,28 @@ export function normalizeArticleDoc(rawDoc, docId = "") {
     const updatedAt = rawDoc.updatedAt || rawDoc.updateTime || null;
     const publishedAt = rawDoc.publishedAt || null;
     const date = sanitizeString(rawDoc.date, 30, formatDateSafe(createdAt || updatedAt, "Recent"));
-    const isPremium = Boolean(rawDoc.isPremium === true || isBookCat || (Array.isArray(rawDoc.tags) && rawDoc.tags.some(t => String(t).toLowerCase().includes("premium"))));
-    const price = !isNaN(rawDoc.price) && Number(rawDoc.price) >= 0 ? Number(rawDoc.price) : 0;
+    const rawPriceNum = rawDoc.price !== undefined && rawDoc.price !== null && String(rawDoc.price).trim() !== ""
+        ? Number(rawDoc.price)
+        : NaN;
+    const hasPositivePrice = Number.isFinite(rawPriceNum) && rawPriceNum > 0;
+    const hasZeroPrice = rawDoc.price === 0 || rawDoc.price === "0" || (Number.isFinite(rawPriceNum) && rawPriceNum === 0);
+    const normTypes = [rawDoc.type, rawDoc.bookType, rawDoc.accessType]
+        .map(v => String(v || "").trim().toLowerCase())
+        .filter(Boolean);
+    const hasExplicitFreeFlag = rawDoc.isPaid === false || rawDoc.isPremium === false;
+    const hasExplicitPremiumFlag = rawDoc.isPaid === true || rawDoc.isPremium === true;
+    const hasExplicitFreeType = normTypes.includes("free");
+    const hasExplicitPremiumType = normTypes.some(t => t === "premium" || t === "paid");
+    const hasExplicitPremiumTag = tags.some(t => /\b(?:premium|paid)\b/i.test(String(t || "")));
+
+    const isFreeBook = (hasExplicitFreeFlag && !(rawDoc.isPaid === true && rawDoc.isPremium === true && hasPositivePrice)) ||
+        (hasExplicitFreeType && !hasExplicitPremiumFlag) ||
+        (hasZeroPrice && !hasExplicitPremiumFlag && !hasExplicitPremiumType);
+    const isPremium = isFreeBook
+        ? false
+        : Boolean(hasExplicitPremiumFlag || hasExplicitPremiumType || hasPositivePrice || hasExplicitPremiumTag);
+    const isPaid = isPremium;
+    const price = isPremium ? (hasPositivePrice ? rawPriceNum : 0) : 0;
     const apkUrl = sanitizeUrl(rawDoc.apkUrl, "");
     const videoUrl = sanitizeUrl(rawDoc.videoUrl || rawDoc.youtubeUrl || "", "");
     const rawAudioCandidate = sanitizeUrl(rawDoc.audioUrl || "", "");
@@ -1008,9 +1050,12 @@ export function normalizeArticleDoc(rawDoc, docId = "") {
         featuredTitle,
         featuredInTopic: Boolean(rawDoc.featuredInTopic === true),
         type,
+        bookType: typeof rawDoc.bookType === "string" ? rawDoc.bookType : (isBook ? (isPremium ? "premium" : "free") : ""),
+        accessType: typeof rawDoc.accessType === "string" ? rawDoc.accessType : (isBook ? (isPremium ? "premium" : "free") : ""),
         isBook: isBook,
         isChapter: isChapter,
         isPremium,
+        isPaid,
         price,
         apkUrl,
         videoUrl,

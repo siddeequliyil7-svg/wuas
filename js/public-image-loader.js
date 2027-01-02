@@ -55,7 +55,7 @@ let publicCollectionsCache;
 const listFields = [
     "title", "author", "authorName", "authorId", "authorPhoto",
     "category", "categoryId", "categorySlug", "status", "type", "isBook", "isChapter",
-    "isPremium", "bookType", "price", "priority", "placement", "order", "date",
+    "isPremium", "isPaid", "bookType", "price", "priority", "placement", "order", "date",
     "publishDate", "createdAt", "updatedAt", "slug", "bookSlug", "bookId",
     "parentBookId", "bookName", "bookTitle", "book", "playlistName", "chapterIndex", "volume", "issue",
     "excerpt", "storedExcerpt", "hasCustomExcerpt", "transcription",

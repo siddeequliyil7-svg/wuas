@@ -6,7 +6,7 @@
 
 import { fetchWithRetry, firebaseConfig, getFirebaseApiKey } from "../firebase-config.js";
 import { getArticleImageUrl } from "../schema-validator.js";
-import { isPremiumBook } from "./book-notice.js";
+import { isPremiumBook, resolveBookAccessState } from "./book-notice.js";
 import { canViewerAccessRecord, isExcludedPublicRecord, isPubliclyPublished } from "./public-status.js";
 import { PRIORITY_FOREGROUND, checkIsRateLimited, dedupeInFlight, markFirestoreRateLimited } from "./firestore-cache.js";
 import { FALLBACK_ARTICLES, FALLBACK_BOOKS } from "../fallback-data.js";
@@ -39,9 +39,16 @@ export function getBookPageLightData(book, chapterCount = 0) {
         status: book.status,
         type: typeof book.type === "string" ? book.type : "",
         bookType: typeof book.bookType === "string" ? book.bookType : "",
+        accessType: typeof book.accessType === "string" ? book.accessType : "",
         category: typeof book.category === "string" ? book.category : "",
-        isPremium: isPremiumBook(book),
-        price: Number.isFinite(Number(book.price)) ? Number(book.price) : null,
+        ...(() => {
+            const access = resolveBookAccessState(book);
+            return {
+                isPremium: access.isPremium,
+                isPaid: access.isPaid,
+                price: access.price
+            };
+        })(),
         coverUrl: coverTooLargeForLightMemory ? "" : cover,
         _imageCollection: book._imageCollection || "books",
         _imageDocId: book._imageDocId || book.id || "",
@@ -557,7 +564,7 @@ async function runGetBookChapters(bookId, options = {}) {
                     "coverUrl", "coverImage", "cover", "coverPhoto", "featuredImage", "image",
                     "photo", "banner", "media", "thumbnail", "thumbnailUrl", "thumbUrl", "thumb",
                     "ogImage", "imageBase64", "coverBase64", "base64", "introduction", "intro",
-                    "excerpt", "price", "isPremium", "chapters", "articleIds"
+                    "excerpt", "price", "isPremium", "isPaid", "bookType", "accessType", "type", "chapters", "articleIds"
                 ].map(field => `mask.fieldPaths=${encodeURIComponent(field)}`).join("&");
                 // 1. Try books collection first
                 let bookRes = await fetchWithRetry(

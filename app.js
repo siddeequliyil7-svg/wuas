@@ -15,6 +15,7 @@ import { syncReadingBg } from "./reading-theme.js";
 import { getBookChapterIds } from "./book-data.js";
 import { getSiteOrigin, getAbsoluteUrl, updatePageMeta, PRIMARY_DOMAIN } from "./site-config.js";
 import { areSameBookByTitle, countBookChapters, filterAndSortChapters, prefetchBookPage, saveBookChapterListCache } from "./js/book-data.js";
+import { resolveBookAccessState } from "./js/book-notice.js";
 import { PRIMARY_AUTHORS, cleanMalayalamText, getAuthorsMap, getAuthorPhoto, slugifyAuthor } from "./js/author-service.js";
 import { categoryUrl, categoryTag, normalizeCategoryName, categorySlug, handleCategoryLinkClick } from "./js/category-link.js";
 import { getArticleCategoryId, getCachedCategories, getCategories, mergeCategoryOptions, slugifyCategory } from "./js/category-store.js";
@@ -983,15 +984,7 @@ function isBookCoverItem(article) {
 }
 
 function isBookPremium(book) {
-    if (!book || typeof book !== "object") return false;
-    return Boolean(
-        book.type === "premium" ||
-        book.bookType === "premium" ||
-        book.accessType === "premium" ||
-        book.isPremium === true ||
-        book.category === "Premium Book" ||
-        (typeof book.category === "string" && book.category.toLowerCase().includes("premium"))
-    );
+    return resolveBookAccessState(book).isPremium;
 }
 
 function isChapterEntity(article) {
@@ -4186,10 +4179,10 @@ function buildHomeDarkBandHtml({ videos = [], darsFolders = [], darsClasses = []
     if (book) {
         const cleanTitle = stripMarkdown(book.title || "").trim();
         const bookHref = getStoryUrl(book) || "";
-        const isPremium = isBookPremium(book);
-        const rawPrice = Number(book.price);
-        const price = !isNaN(rawPrice) && rawPrice > 0 ? rawPrice : (isPremium ? 49 : 0);
-        const isFree = !isPremium || price === 0;
+        const bookAccess = resolveBookAccessState(book);
+        const isPremium = bookAccess.isPremium;
+        const price = bookAccess.price;
+        const isFree = bookAccess.isFree;
         const volumeText = String(book.volume || "").trim();
         const issueText = String(book.issue || "").trim();
         const volLabel = volumeText ? (volumeText.toLowerCase().includes("vol") ? volumeText : `Vol ${volumeText}`) : "";
@@ -5438,11 +5431,8 @@ function renderBooksCategoryFeed(container) {
         return;
     }
 
-    const hasFree = bookCovers.some(b => {
-        const p = Number(b.price);
-        return !isBookPremium(b) || !(!isNaN(p) && p > 0);
-    });
-    const hasPremium = bookCovers.some(b => isBookPremium(b));
+    const hasFree = bookCovers.some(b => resolveBookAccessState(b).isFree);
+    const hasPremium = bookCovers.some(b => resolveBookAccessState(b).isPremium);
     const tagSet = new Set();
     bookCovers.forEach(b => {
         const rawCat = String(b.category || "").trim();
@@ -5462,10 +5452,7 @@ function renderBooksCategoryFeed(container) {
 
     const filteredBooks = bookCovers.filter(book => {
         if (booksUiState.activeChip === "__ALL__") return true;
-        const prem = isBookPremium(book);
-        const rawPrice = Number(book.price);
-        const price = !isNaN(rawPrice) && rawPrice > 0 ? rawPrice : (prem ? 49 : 0);
-        const isFree = !prem || price === 0;
+        const { isFree } = resolveBookAccessState(book);
         if (booksUiState.activeChip === "__FREE__") return isFree;
         if (booksUiState.activeChip === "__PREMIUM__") return !isFree;
         if (booksUiState.activeChip.startsWith("cat:")) {
@@ -5489,10 +5476,8 @@ function renderBooksCategoryFeed(container) {
         <div class="wuas-books-grid">
             ${filteredBooks.map((book, index) => {
                 const cleanTitle = stripMarkdown(book.title);
-                const isPremium = isBookPremium(book);
-                const rawPrice = Number(book.price);
-                const price = !isNaN(rawPrice) && rawPrice > 0 ? rawPrice : (isPremium ? 49 : 0);
-                const isFree = !isPremium || price === 0;
+                const bookAccess = resolveBookAccessState(book);
+                const isFree = bookAccess.isFree;
                 const bookCoverMarkup = buildCardImageMarkup(book, "w-full h-full object-cover transition-transform duration-500 group-hover:scale-105", cleanTitle, 600, 800, index === 0, "/cover-placeholder.svg");
                 const volumeText = String(book.volume || "");
                 const issueText = String(book.issue || "");
@@ -5561,7 +5546,7 @@ export async function loadBooksToFrontend() {
     }
 
     visibleBooks.forEach((book) => {
-      const isPremium = book.type === 'premium' || book.isPremium === true;
+      const { isPremium } = resolveBookAccessState(book);
       const targetUrl = book.slug ? `/book/${encodeURIComponent(book.slug)}` : `/article.html?id=${encodeURIComponent(book.id)}`;
       const statusBadge = isAdminViewer && !isPubliclyPublished(book) ? buildAdminStatusBadgeHtml(book) : "";
 

@@ -619,18 +619,23 @@ body.home-page.dark-mode {
 /* ═══════════ More Options (3-Dot) Menu & Dropdown ═══════════ */
 .more-dots-btn,
 .header-profile-btn {
-    width: 28px;
-    height: 28px;
-    border-radius: 50%;
+    width: 34px;
+    height: 34px;
+    min-width: 34px;
+    min-height: 34px;
+    aspect-ratio: 1 / 1;
+    padding: 0;
+    border-radius: 9999px;
+    overflow: hidden;
     display: inline-flex;
     align-items: center;
     justify-content: center;
     color: #4a3c33;
-    background: rgba(255, 255, 255, 0.75);
-    border: 1px solid var(--border);
+    background: rgba(255, 255, 255, 0.85);
+    border: 1px solid rgba(15, 23, 42, 0.12);
     backdrop-filter: blur(12px);
     -webkit-backdrop-filter: blur(12px);
-    box-shadow: 0 1px 3px rgba(70, 35, 15, 0.05);
+    box-shadow: 0 1px 3px rgba(15, 23, 42, 0.08);
     transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
     flex-shrink: 0;
 }
@@ -653,13 +658,16 @@ body.home-page.dark-mode {
     flex-shrink: 0;
 }
 
-#header-user-avatar-img {
+#header-user-avatar-img,
+#dropdown-user-avatar-img {
+    display: block;
     width: 100%;
     height: 100%;
     max-width: 100%;
     max-height: 100%;
     object-fit: cover;
-    border-radius: 50%;
+    object-position: center center;
+    border-radius: 9999px;
 }
 
 #header-user-avatar,
@@ -670,7 +678,8 @@ body.home-page.dark-mode {
     justify-content: center !important;
     width: 100% !important;
     height: 100% !important;
-    border-radius: 50% !important;
+    aspect-ratio: 1 / 1;
+    border-radius: 9999px !important;
     overflow: hidden !important;
 }
 
@@ -690,17 +699,19 @@ body.home-page.dark-mode {
 @media (min-width: 641px) {
     .more-dots-btn,
     .header-profile-btn {
-        width: 32px;
-        height: 32px;
+        width: 36px;
+        height: 36px;
+        min-width: 36px;
+        min-height: 36px;
     }
 }
 
 .more-dots-btn:hover,
 .header-profile-btn:hover {
-    background: rgba(255, 255, 255, 0.95);
+    background: rgba(255, 255, 255, 0.96);
     color: var(--terracotta);
-    border-color: rgba(180, 83, 44, 0.35);
-    box-shadow: 0 3px 8px rgba(80, 40, 20, 0.12);
+    border-color: rgba(15, 118, 110, 0.35);
+    box-shadow: 0 3px 8px rgba(15, 23, 42, 0.12);
     transform: translateY(-1px);
 }
 
@@ -709,7 +720,7 @@ body.dark-mode .header-profile-btn,
 html.dark .more-dots-btn,
 html.dark .header-profile-btn {
     background: rgba(255, 255, 255, 0.1);
-    border-color: rgba(255, 255, 255, 0.15);
+    border-color: rgba(255, 255, 255, 0.18);
     color: #e2e8f0;
 }
 
@@ -718,15 +729,19 @@ body.dark-mode .header-profile-btn:hover,
 html.dark .more-dots-btn:hover,
 html.dark .header-profile-btn:hover {
     background: rgba(255, 255, 255, 0.2);
-    border-color: rgba(255, 255, 255, 0.25);
+    border-color: rgba(255, 255, 255, 0.28);
     color: #ffffff;
 }
 
 /* ═══════════ RISALA UPDATE STYLE SIGN IN PILL & USER MENU ═══════════ */
 .header-signin-pill {
-    width: 32px;
-    height: 32px;
-    border-radius: 50%;
+    width: 34px;
+    height: 34px;
+    min-width: 34px;
+    min-height: 34px;
+    aspect-ratio: 1 / 1;
+    padding: 0;
+    border-radius: 9999px;
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -739,10 +754,12 @@ html.dark .header-profile-btn:hover {
     flex-shrink: 0;
 }
 
-@media (min-width: 640px) {
+@media (min-width: 641px) {
     .header-signin-pill {
         width: 36px;
         height: 36px;
+        min-width: 36px;
+        min-height: 36px;
     }
 }
 
@@ -769,46 +786,55 @@ body.dark-mode .header-signin-pill:hover {
 }
 
 #header-user-btn {
-    width: 28px;
-    height: 28px;
-    min-width: 0;
-    background: transparent;
-    border: none;
+    width: 34px;
+    height: 34px;
+    min-width: 34px;
+    min-height: 34px;
+    max-width: 34px;
+    max-height: 34px;
+    aspect-ratio: 1 / 1;
+    background: #ffffff;
+    border: 1.5px solid rgba(15, 23, 42, 0.12);
+    box-shadow: 0 1px 3px rgba(15, 23, 42, 0.08);
     padding: 0;
     overflow: hidden;
     cursor: pointer;
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    border-radius: 50%;
+    border-radius: 9999px;
     flex-shrink: 0;
-    transition: transform 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+    transition: transform 0.2s cubic-bezier(0.16, 1, 0.3, 1), border-color 0.2s ease, box-shadow 0.2s ease;
 }
 
 @media (min-width: 641px) {
     #header-user-btn {
-        width: 32px;
-        height: 32px;
+        width: 36px;
+        height: 36px;
+        min-width: 36px;
+        min-height: 36px;
+        max-width: 36px;
+        max-height: 36px;
     }
 }
 
 #header-user-btn:hover {
-    transform: scale(1.06);
-    background: transparent;
-    border: none;
+    transform: translateY(-1px);
+    border-color: rgba(15, 118, 110, 0.35);
+    box-shadow: 0 3px 8px rgba(15, 23, 42, 0.12);
 }
 
 html.dark #header-user-btn,
 body.dark-mode #header-user-btn {
-    background: transparent;
-    border: none;
+    background: rgba(30, 41, 59, 0.8);
+    border-color: rgba(255, 255, 255, 0.22);
     color: #f8fafc;
 }
 
 html.dark #header-user-btn:hover,
 body.dark-mode #header-user-btn:hover {
-    background: transparent;
-    border: none;
+    background: rgba(30, 41, 59, 0.96);
+    border-color: rgba(255, 255, 255, 0.36);
 }
 
 .glass-dropdown-menu {
@@ -6166,7 +6192,8 @@ body.wuas-body {
     width: 100%;
     max-width: 480px;
     margin: 0 auto;
-    padding-inline: 8px 10px;
+    padding-inline: 10px 14px;
+    box-sizing: border-box;
     background: var(--wuas-surface);
     border-bottom: 1px solid var(--wuas-border);
 }
@@ -6179,6 +6206,8 @@ body.wuas-body {
 }
 
 .wuas-header-row {
+    width: 100%;
+    min-width: 0;
     min-height: 58px;
     padding-block: 4px;
     display: flex;
@@ -6301,6 +6330,53 @@ body.wuas-body {
 .wuas-icon-btn:hover {
     background: var(--wuas-primary-soft);
     color: var(--wuas-primary);
+}
+
+.wuas-header .nav-actions {
+    display: inline-flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 8px;
+    flex-shrink: 0;
+}
+
+.wuas-header .wuas-search-btn {
+    width: 38px;
+    height: 38px;
+    min-width: 38px;
+    min-height: 38px;
+}
+
+.wuas-header #header-auth-container {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+}
+
+.wuas-header .header-profile-btn,
+.wuas-header #header-user-btn {
+    width: 34px;
+    height: 34px;
+    min-width: 34px;
+    min-height: 34px;
+    max-width: 34px;
+    max-height: 34px;
+    padding: 0;
+    border-radius: 9999px;
+    aspect-ratio: 1 / 1;
+}
+
+@media (min-width: 641px) {
+    .wuas-header .header-profile-btn,
+    .wuas-header #header-user-btn {
+        width: 36px;
+        height: 36px;
+        min-width: 36px;
+        min-height: 36px;
+        max-width: 36px;
+        max-height: 36px;
+    }
 }
 
 /* ── Main App Column (Mobile-first, centered 480px on desktop) ── */

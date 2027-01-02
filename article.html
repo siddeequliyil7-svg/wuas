@@ -340,16 +340,16 @@
             <div class="flex items-center gap-2 sm:gap-3">
 
                 <!-- Auth Container (Compact subtle circular silhouette when logged out, avatar when logged in) -->
-                <div id="header-auth-container" class="relative inline-block text-left">
+                <div id="header-auth-container" class="relative inline-flex items-center justify-center flex-shrink-0 text-left">
                     <button id="header-signin-btn" class="more-dots-btn header-profile-btn" title="Sign In" aria-label="Sign In">
                         <svg class="w-3.5 h-3.5 sm:w-4 sm:h-4 text-[#4a3c33] dark:text-[#cbbba9]" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z"/>
                         </svg>
                     </button>
 
-                    <button id="header-user-btn" class="hidden more-dots-btn header-profile-btn cursor-pointer p-0 overflow-hidden" title="User Profile" aria-label="User Profile" aria-expanded="false" aria-haspopup="true">
+                    <button id="header-user-btn" class="hidden more-dots-btn header-profile-btn cursor-pointer p-0 overflow-hidden rounded-full" title="User Profile" aria-label="User Profile" aria-expanded="false" aria-haspopup="true">
                         <div id="header-user-avatar" class="w-full h-full rounded-full bg-gradient-to-tr from-[#b4532c] to-[#d97706] text-white flex items-center justify-center text-xs font-bold overflow-hidden">
-                            <img id="header-user-avatar-img" class="w-full h-full object-cover hidden" alt="Avatar">
+                            <img id="header-user-avatar-img" class="w-full h-full object-cover object-center hidden" alt="Avatar" referrerpolicy="no-referrer">
                             <span id="header-user-avatar-initial" class="hidden items-center justify-center w-full h-full text-white font-bold text-xs sm:text-sm"></span>
                             <svg id="header-user-avatar-fallback" class="w-3.5 h-3.5 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z"/>
@@ -362,7 +362,7 @@
                         <div id="dropdown-user-header-block" class="px-4 py-3 border-b border-[var(--border)]/60 dark:border-white/10 cursor-pointer hover:bg-black/5 dark:hover:bg-white/5 transition" title="പ്രൊഫൈൽ ഡാഷ്‌ബോർഡ് തുറക്കുക (Open Profile Dashboard)">
                             <div class="flex items-center gap-2.5">
                                 <div id="dropdown-user-avatar" class="w-10 h-10 rounded-full bg-gradient-to-tr from-[#b4532c] to-[#d97706] text-white flex items-center justify-center font-bold text-sm overflow-hidden flex-shrink-0">
-                                    <img id="dropdown-user-avatar-img" class="w-full h-full object-cover hidden" alt="Avatar">
+                                    <img id="dropdown-user-avatar-img" class="w-full h-full object-cover object-center hidden" alt="Avatar" referrerpolicy="no-referrer">
                                     <span id="dropdown-user-avatar-initial" class="hidden"></span>
                                     <svg id="dropdown-user-avatar-fallback" class="w-5 h-5 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z"/>
@@ -694,7 +694,7 @@
         import { trackReadingActivity, trackContentView } from "/js/analytics-tracker.js";
         import { fetchContentMetaVersion, fetchPublicCollections, getDeferredImageAttributes, installLazyFirestoreImages, scanImages, waitForContainerImages } from "/js/public-image-loader.js";
         import { isBookPurchased, isUserUnlockedForBook, isUserAdmin, isAppInstalledConfirmed, showPaywallModal, getDevicePlatform } from "/js/paywall-service.js";
-        import { isPremiumBook } from "/js/book-notice.js";
+        import { isPremiumBook, resolveBookAccessState } from "/js/book-notice.js";
         import { initInstall, registerServiceWorker } from "/src/install.js";
         import {
             PRIORITY_FOREGROUND,
@@ -2287,7 +2287,7 @@
                     "priority", "excerpt", "storedExcerpt", "hasCustomExcerpt", "author",
                     "date", "createdAt", "type", "category", "categoryId", "categorySlug",
                     "order", "chapters", "transcription", "status",
-                    "slug", "bookSlug", "isBook", "isChapter", "isPremium", "price",
+                    "slug", "bookSlug", "isBook", "isChapter", "isPremium", "isPaid", "price",
                     "visible", "description", "introduction", "pages", "color",
                     "articleIds", "updatedAt", "chapterIndex", "bookType",
                     "intro", "summary", "leadTitle", "featuredTitle", "authorPhoto",
@@ -2597,9 +2597,12 @@
                         author: cachedLightBook.author,
                         date: cachedLightBook.date,
                         status: cachedLightBook.status,
+                        type: cachedLightBook.type,
                         bookType: cachedLightBook.bookType,
+                        accessType: cachedLightBook.accessType,
                         category: cachedLightBook.category,
                         isPremium: cachedLightBook.isPremium,
+                        isPaid: cachedLightBook.isPaid,
                         price: cachedLightBook.price,
                         imageUrl: cachedLightBook.coverUrl,
                         _imageCollection: cachedLightBook._imageCollection,
@@ -3486,11 +3489,10 @@
             const authorId = (cleanAuthor || '').trim().toLowerCase().replace(/[^a-z0-9\u0D00-\u0D7F]+/g, '-');
             const authorUrl = `/author.html?id=${encodeURIComponent(authorId)}&name=${encodeURIComponent(cleanAuthor)}`;
 
-            const isPremium = isPremiumBook(book);
-
-            const rawPrice = Number(book.price);
-            const price = !isNaN(rawPrice) && rawPrice > 0 ? rawPrice : (isPremium ? 49 : 0);
-            const isFree = !isPremium || price === 0;
+            const bookAccess = resolveBookAccessState(book);
+            const isPremium = bookAccess.isPremium;
+            const price = bookAccess.price;
+            const isFree = bookAccess.isFree;
 
             // Access & Unlock Verification (checks Admin, Login state, App Install for Free books, and Purchases for Paid books)
             const accessCheck = typeof verifiedUnlocked === "boolean"

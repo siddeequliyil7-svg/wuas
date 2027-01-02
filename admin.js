@@ -1,5 +1,6 @@
 import { safeInit } from "./js/ui-safe.js";
 import { getBookChapters, filterAndSortChapters, isArticleInBook, countBookChapters } from "./js/book-data.js";
+import { resolveBookAccessState } from "./js/book-notice.js";
 import { getArticleCategoryId, getCategories, isValidCategoryId, mergeCategoryOptions, slugifyCategory } from "./js/category-store.js";
 import { mergeBookRecords } from "./book-data.js";
 import { initLibraryAdmin } from "./admin-library.js";
@@ -1000,6 +1001,10 @@ async function populateCategoryControls(
             categories[0]?.slug
         );
         const bookCategories = [...categories];
+        if (!bookCategories.some(category => category.slug === "books")) {
+            bookCategories.push({ slug: "books", name: "Books", order: Number.MAX_SAFE_INTEGER - 1, visible: true });
+        }
+        adminCategoryNames.set("books", "Books");
         if (!bookCategories.some(category => category.slug === "premium-book")) {
             bookCategories.push({ slug: "premium-book", name: "Premium Book", order: Number.MAX_SAFE_INTEGER, visible: true });
         }
@@ -1009,7 +1014,7 @@ async function populateCategoryControls(
             bookCategories,
             selectedBookCategoryId,
             preservedBookCategoryLabel,
-            bookCategories.some(category => category.slug === "premium-book") ? "premium-book" : bookCategories[0]?.slug
+            bookCategories.some(category => category.slug === "books") ? "books" : bookCategories[0]?.slug
         );
         if (filterSelect) {
             const selected = filterSelect.value || "ALL";
@@ -1034,10 +1039,14 @@ async function populateCategoryControls(
         );
         setCategorySelectOptions(
             document.getElementById("book-meta-tag"),
-            [...DEFAULT_ADMIN_CATEGORIES, { slug: "premium-book", name: "Premium Book", visible: true }],
+            [
+                ...DEFAULT_ADMIN_CATEGORIES,
+                { slug: "books", name: "Books", visible: true },
+                { slug: "premium-book", name: "Premium Book", visible: true }
+            ],
             selectedBookCategoryId,
             preservedBookCategoryLabel,
-            "premium-book"
+            "books"
         );
     }
 }
@@ -3415,8 +3424,8 @@ async function handleSaveBookStep1(e) {
     const transcription = (transcriptionInput?.value || "").trim();
 
     const tagInput = document.getElementById("book-meta-tag") || document.querySelector('[name="book-meta-tag"]');
-    const tagId = String(tagInput?.value || "").trim();
-    const tag = adminCategoryNames.get(tagId) || tagId || "Premium Book";
+    let tagId = String(tagInput?.value || "").trim() || "books";
+    let tag = adminCategoryNames.get(tagId) || tagId || "Books";
 
     const dateVal = document.getElementById("book-meta-date")?.value.trim() || new Date().toLocaleDateString("en-GB", { day: 'numeric', month: 'short', year: 'numeric' });
 
@@ -3490,9 +3499,24 @@ async function handleSaveBookStep1(e) {
 
         const bookTypeSelect = document.getElementById("bookTypeInput");
         const isPremiumToggle = document.getElementById("book-meta-premium-toggle");
-        const bookTypeValue = (bookTypeSelect ? bookTypeSelect.value : (isPremiumToggle && isPremiumToggle.checked ? "premium" : "free")).toLowerCase();
-        const isPremium = bookTypeValue === "premium" || (isPremiumToggle ? isPremiumToggle.checked : false);
-        const priceVal = parseFloat(document.getElementById("book-meta-price")?.value) || 0;
+        const rawSelectVal = String(bookTypeSelect?.value || "").trim().toLowerCase();
+        const isPremium = bookTypeSelect
+            ? (rawSelectVal === "premium" || (rawSelectVal !== "free" && Boolean(isPremiumToggle?.checked)))
+            : Boolean(isPremiumToggle?.checked);
+        const bookTypeValue = isPremium ? "premium" : "free";
+        if (bookTypeSelect) bookTypeSelect.value = bookTypeValue;
+        if (isPremiumToggle) isPremiumToggle.checked = isPremium;
+        const rawPriceInput = parseFloat(document.getElementById("book-meta-price")?.value);
+        const priceVal = Number.isFinite(rawPriceInput) && rawPriceInput > 0 ? rawPriceInput : 0;
+        const resolvedPrice = isPremium ? (priceVal > 0 ? priceVal : 49) : 0;
+        const isPaid = Boolean(isPremium);
+        if (!isPremium && (tagId === "premium-book" || /^premium\s*book$/i.test(tag))) {
+            tagId = "books";
+            tag = adminCategoryNames.get("books") || "Books";
+        }
+        const cleanedExistingTags = Array.isArray(existing?.tags)
+            ? existing.tags.filter(t => isPremium || !/\b(?:premium|paid)\b/i.test(String(t || "")))
+            : [];
         const apkUrlVal = (document.getElementById("book-meta-apk-url")?.value || "").trim();
         const orderRaw = (document.getElementById("book-meta-order")?.value || "").trim();
         const parsedOrder = orderRaw !== "" && Number.isFinite(Number(orderRaw)) ? Math.max(1, Math.round(Number(orderRaw))) : null;
@@ -3506,6 +3530,7 @@ async function handleSaveBookStep1(e) {
         const targetBookId = existing?.id || doc(collection(db, "articles")).id;
         const baseBookDocument = stripInlineImageAliasData({
             ...(existing || {}),
+            tags: cleanedExistingTags,
             title: name,
             bookName: name,
             author,
@@ -3525,7 +3550,8 @@ async function handleSaveBookStep1(e) {
             isBook: true,
             isChapter: false,
             isPremium,
-            price: isPremium ? (priceVal || 49) : 0,
+            isPaid,
+            price: resolvedPrice,
             apkUrl: apkUrlVal,
             placement: "AUTO",
             priority: resolvedOrder,
@@ -3556,6 +3582,7 @@ async function handleSaveBookStep1(e) {
             categorySlug: tagId,
             slug: bookSlug,
             bookSlug: bookSlug,
+            tags: cleanedExistingTags,
             ...bookImageFields,
             introduction: intro,
             excerpt: intro,
@@ -3566,7 +3593,8 @@ async function handleSaveBookStep1(e) {
             isBook: true,
             isChapter: false,
             isPremium: isPremium,
-            price: isPremium ? (priceVal || 49) : 0,
+            isPaid: isPaid,
+            price: resolvedPrice,
             apkUrl: apkUrlVal,
             placement: "AUTO",
             priority: resolvedOrder,
@@ -3600,13 +3628,15 @@ async function handleSaveBookStep1(e) {
             categorySlug: tagId,
             slug: bookSlug,
             bookSlug,
+            tags: cleanedExistingTags,
             type: bookTypeValue,
             bookType: bookTypeValue,
             accessType: bookTypeValue,
             isBook: true,
             isChapter: false,
             isPremium: isPremium,
-            price: isPremium ? (priceVal || 49) : 0,
+            isPaid: isPaid,
+            price: resolvedPrice,
             order: resolvedOrder,
             priority: resolvedOrder,
             description: intro,
@@ -3642,6 +3672,7 @@ async function handleSaveBookStep1(e) {
         const bookPreviewImg = document.getElementById("book-image-preview");
         if (bookPreviewImg && bookImageFields.imageUrl) bookPreviewImg.src = bookImageFields.imageUrl;
         invalidateAdminArticleCache();
+        purgePublicCaches();
         await bumpContentMetaVersion({ docId: savedDocId, action: existing ? `book-${contentStatus}` : `create-book-${contentStatus}` });
 
         const bookStatusMsg = contentStatus === "draft"
@@ -3767,19 +3798,27 @@ function initBookSwitcherAndStep1() {
     // Sync Book Access Type select (#bookTypeInput) with Premium Toggle
     const bookTypeInput = document.getElementById("bookTypeInput");
     const isPremiumToggle = document.getElementById("book-meta-premium-toggle");
+    const priceInputEl = document.getElementById("book-meta-price");
     if (bookTypeInput) {
         bookTypeInput.addEventListener("change", (e) => {
-            const isPrem = e.target.value === "premium";
+            const isPrem = String(e.target.value || "").toLowerCase() === "premium";
             if (isPremiumToggle) {
                 isPremiumToggle.checked = isPrem;
                 if (window.toggleBookPremiumFields) window.toggleBookPremiumFields(isPrem);
+            }
+            if (!isPrem && priceInputEl) {
+                priceInputEl.value = "0";
             }
         });
     }
     if (isPremiumToggle) {
         isPremiumToggle.addEventListener("change", (e) => {
+            const isPrem = Boolean(e.target.checked);
             if (bookTypeInput) {
-                bookTypeInput.value = e.target.checked ? "premium" : "free";
+                bookTypeInput.value = isPrem ? "premium" : "free";
+            }
+            if (!isPrem && priceInputEl) {
+                priceInputEl.value = "0";
             }
         });
     }
@@ -3845,13 +3884,20 @@ export async function addNewBook(database = db) {
   const typeEl = document.getElementById('bookTypeInput');
   const typeVal = typeEl ? typeEl.value : 'free';
 
+  const isPrem = String(typeVal || "").toLowerCase() === "premium";
+  const normalizedType = isPrem ? "premium" : "free";
+
   const bookData = {
     title: (titleEl?.value || "").trim(),
     author: (authorEl?.value || "").trim() || "Nuqtha Press",
-    type: typeVal, // 'free' allengil 'premium'
-    accessType: typeVal,
-    isPremium: typeVal === "premium",
+    type: normalizedType, // 'free' or 'premium'
+    bookType: normalizedType,
+    accessType: normalizedType,
+    isPremium: isPrem,
+    isPaid: isPrem,
+    price: isPrem ? 49 : 0,
     isBook: true,
+    isChapter: false,
     status: "published",
     publishedAt: serverTimestamp(),
     createdAt: serverTimestamp(),
@@ -3902,7 +3948,7 @@ function resetBookManagerForm() {
     if (authorInput) authorInput.value = "";
     const bookTranscriptionInput = document.getElementById("book-meta-transcription");
     if (bookTranscriptionInput) bookTranscriptionInput.value = "";
-    if (tagInput) tagInput.value = "premium-book";
+    if (tagInput) tagInput.value = "books";
     const categoryInput = document.getElementById("book-custom-category");
     if (categoryInput) categoryInput.value = "";
     const categoryStatus = document.getElementById("book-category-status");
@@ -3910,7 +3956,7 @@ function resetBookManagerForm() {
         categoryStatus.textContent = "";
         categoryStatus.classList.remove("text-rose-600");
     }
-    void populateCategoryControls("", "", "premium-book", "Premium Book");
+    void populateCategoryControls("", "", "books", "Books");
     if (introInput) introInput.value = "";
     if (dateInput) dateInput.value = "";
     const bookTypeInput = document.getElementById("bookTypeInput");
@@ -3919,7 +3965,7 @@ function resetBookManagerForm() {
     if (isPremiumToggle) isPremiumToggle.checked = false;
     if (window.toggleBookPremiumFields) window.toggleBookPremiumFields(false);
     const priceInput = document.getElementById("book-meta-price");
-    if (priceInput) priceInput.value = "";
+    if (priceInput) priceInput.value = "0";
     const orderInput = document.getElementById("book-meta-order");
     if (orderInput) orderInput.value = "";
     const apkUrlInput = document.getElementById("book-meta-apk-url");
@@ -3995,23 +4041,24 @@ function selectActiveBook(bookName, bookId = "") {
     if (authorInput) authorInput.value = activeBookAuthor;
     const bookTranscriptionInput = document.getElementById("book-meta-transcription");
     if (bookTranscriptionInput) bookTranscriptionInput.value = bookCover?.transcription || "";
-    const bookCategoryId = bookCover ? getArticleCategoryId(bookCover) : "premium-book";
+    const bookCategoryId = bookCover ? getArticleCategoryId(bookCover) : "books";
     const bookCategoryName = bookCover
         ? adminCategoryNames.get(bookCategoryId) || bookCover.category || bookCategoryId
-        : "Premium Book";
+        : "Books";
     if (tagInput) tagInput.value = bookCategoryId;
     void populateCategoryControls("", "", bookCategoryId, bookCategoryName);
     if (introInput) introInput.value = bookCover?.introduction || bookCover?.excerpt || bookCover?.content || "";
     if (dateInput) dateInput.value = bookCover?.date || "";
 
-    const isPrem = Boolean(bookCover?.isPremium === true || bookCover?.type === "premium" || bookCover?.bookType === "premium" || (typeof bookCover?.category === "string" && bookCover.category.toLowerCase().includes("premium")));
+    const bookAccess = resolveBookAccessState(bookCover);
+    const isPrem = bookAccess.isPremium;
     const bookTypeInput = document.getElementById("bookTypeInput");
     if (bookTypeInput) bookTypeInput.value = isPrem ? "premium" : "free";
     const isPremiumToggle = document.getElementById("book-meta-premium-toggle");
     if (isPremiumToggle) isPremiumToggle.checked = isPrem;
     if (window.toggleBookPremiumFields) window.toggleBookPremiumFields(isPrem);
     const priceInput = document.getElementById("book-meta-price");
-    if (priceInput) priceInput.value = (bookCover?.price !== undefined && bookCover.price !== null) ? bookCover.price : "";
+    if (priceInput) priceInput.value = isPrem ? String(bookAccess.price || 49) : "0";
     const orderInput = document.getElementById("book-meta-order");
     if (orderInput) {
         const orderVal = bookCover?.order ?? bookCover?.priority;
@@ -5834,11 +5881,9 @@ function renderAdminBooksTab(articles) {
         const bookViewSummary = getBookTotalViewsSummary(book, bookChaptersList);
         const coverImage = getArticleImageUrl(book);
         const bookDate = book.date || book.publishDate || "";
-        const isPremium = book.isPremium === true ||
-            String(book.type || "").toLowerCase() === "premium" ||
-            String(book.bookType || "").toLowerCase() === "premium" ||
-            /premium/i.test(String(book.category || ""));
-        const price = Number(book.price) > 0 ? Number(book.price) : (isPremium ? 49 : 0);
+        const bookAccess = resolveBookAccessState(book);
+        const isPremium = bookAccess.isPremium;
+        const price = bookAccess.price;
         const isActive = activeBookCoverDoc && (activeBookCoverDoc.id === book.id || activeBookName === bookTitle);
         const status = getAdminContentStatus(book);
         const statusBadge = getAdminStatusBadgeHtml(status, "rounded-full");

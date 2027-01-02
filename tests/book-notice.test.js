@@ -1,5 +1,6 @@
 import {
     isPremiumBook,
+    resolveBookAccessState,
     PREMIUM_BOOK_UNAVAILABLE_MESSAGE,
     showPremiumBookUnavailableModal
 } from "../js/book-notice.js";
@@ -14,11 +15,21 @@ describe("Premium book availability notice", () => {
         );
     });
 
-    it("recognizes paid metadata and leaves free books available", () => {
-        expect(isPremiumBook({ category: "Premium Book" })).to.equal(true);
+    it("recognizes explicit paid metadata and treats free or unpriced books as free", () => {
+        expect(isPremiumBook({ isPremium: true, price: 49 })).to.equal(true);
+        expect(isPremiumBook({ isPaid: true })).to.equal(true);
         expect(isPremiumBook({ type: "PAID" })).to.equal(true);
         expect(isPremiumBook({ price: 25 })).to.equal(true);
+        expect(isPremiumBook({ category: "Premium Book" })).to.equal(false);
+        expect(isPremiumBook({ isPaid: false, isPremium: false, price: 0, category: "Premium Book" })).to.equal(false);
         expect(isPremiumBook({ category: "Study", price: 0 })).to.equal(false);
+        expect(resolveBookAccessState({ category: "Books" })).to.deep.equal({
+            isPremium: false,
+            isPaid: false,
+            isFree: true,
+            price: 0,
+            accessType: "free"
+        });
     });
 
     it("shows the notice in a closable modal", () => {

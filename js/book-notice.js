@@ -1,18 +1,57 @@
 export const PREMIUM_BOOK_UNAVAILABLE_MESSAGE = "It's currently unavailable. We will make it ready and bring it to you soon so you can unlock it with payment, as we are setting it up and waiting for our PAN card details which will take a few days.";
 
+export function resolveBookAccessState(book) {
+    if (!book || typeof book !== "object") {
+        return { isPremium: false, isPaid: false, isFree: true, price: 0, accessType: "free" };
+    }
+
+    const rawPriceValue = book.price !== undefined && book.price !== null && String(book.price).trim() !== ""
+        ? Number(book.price)
+        : NaN;
+    const hasPositivePrice = Number.isFinite(rawPriceValue) && rawPriceValue > 0;
+    const hasExplicitZeroPrice = book.price === 0 || book.price === "0" || (Number.isFinite(rawPriceValue) && rawPriceValue === 0);
+
+    const types = [book.type, book.bookType, book.accessType]
+        .map(value => String(value || "").trim().toLowerCase())
+        .filter(Boolean);
+    const hasExplicitFreeType = types.includes("free");
+    const hasExplicitPremiumType = types.some(type => type === "premium" || type === "paid");
+
+    const hasExplicitFreeFlag = book.isPaid === false || book.isPremium === false;
+    const hasExplicitPremiumFlag = book.isPaid === true || book.isPremium === true;
+
+    const tags = Array.isArray(book.tags) ? book.tags : [];
+    const hasExplicitPremiumTag = tags.some(tag => /\b(?:premium|paid)\b/i.test(String(tag || "")));
+
+    if (hasExplicitFreeFlag && !(book.isPaid === true && book.isPremium === true && hasPositivePrice)) {
+        return { isPremium: false, isPaid: false, isFree: true, price: 0, accessType: "free" };
+    }
+    if (hasExplicitFreeType && !hasExplicitPremiumFlag) {
+        return { isPremium: false, isPaid: false, isFree: true, price: 0, accessType: "free" };
+    }
+    if (hasExplicitZeroPrice && !hasExplicitPremiumFlag && !hasExplicitPremiumType) {
+        return { isPremium: false, isPaid: false, isFree: true, price: 0, accessType: "free" };
+    }
+
+    const isPremium = Boolean(
+        hasExplicitPremiumFlag ||
+        hasExplicitPremiumType ||
+        hasPositivePrice ||
+        hasExplicitPremiumTag
+    );
+    const price = isPremium ? (hasPositivePrice ? rawPriceValue : 49) : 0;
+
+    return {
+        isPremium,
+        isPaid: isPremium,
+        isFree: !isPremium,
+        price,
+        accessType: isPremium ? "premium" : "free"
+    };
+}
+
 export function isPremiumBook(book) {
-    if (!book || typeof book !== "object") return false;
-    const types = [book.type, book.bookType].map(value => String(value || "").trim().toUpperCase());
-    const category = String(book.category || "").trim().toLowerCase();
-    const price = Number(book.price);
-    const hasPremiumTag = Array.isArray(book.tags) &&
-        book.tags.some(tag => String(tag).toLowerCase().includes("premium"));
-    return book.isPremium === true ||
-        types.some(type => type.includes("PREMIUM") || type.includes("PAID")) ||
-        category.includes("premium") ||
-        category.includes("paid") ||
-        hasPremiumTag ||
-        (Number.isFinite(price) && price > 0);
+    return resolveBookAccessState(book).isPremium;
 }
 
 export function showPremiumBookUnavailableModal() {

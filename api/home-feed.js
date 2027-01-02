@@ -23,7 +23,7 @@ const HOME_IMAGE_FIELDS = [
 const HOME_SELECT_FIELDS = [
     "title", "author", "authorName", "authorId", "authorPhoto",
     "category", "categoryId", "categorySlug", "status", "type", "isBook", "isChapter",
-    "isPremium", "bookType", "price", "priority", "placement", "order", "date",
+    "isPremium", "isPaid", "bookType", "price", "priority", "placement", "order", "date",
     "publishDate", "publishedAt", "createdAt", "updatedAt", "slug", "bookSlug", "bookId",
     "parentBookId", "bookName", "bookTitle", "book", "playlistName", "chapterIndex", "volume", "issue",
     "excerpt", "storedExcerpt", "hasCustomExcerpt",
@@ -141,7 +141,7 @@ function slimRecordForHome(rawDoc, id, collectionName) {
     const copyKeys = [
         "title", "author", "authorName", "authorId",
         "category", "categoryId", "categorySlug", "type", "isBook", "isChapter",
-        "isPremium", "bookType", "price", "priority", "placement", "order", "date",
+        "isPremium", "isPaid", "bookType", "price", "priority", "placement", "order", "date",
         "publishDate", "publishedAt", "createdAt", "updatedAt", "slug", "bookSlug", "bookId",
         "parentBookId", "bookName", "bookTitle", "book", "playlistName", "chapterIndex",
         "volume", "issue", "visible", "color", "tags", "chapters", "articleIds",

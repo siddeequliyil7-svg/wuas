@@ -18,7 +18,7 @@ import {
     validateDeviceSession
 } from "./auth-system.js";
 import { openAuthModal } from "./auth-ui.js";
-import { isPremiumBook } from "./book-notice.js";
+import { isPremiumBook, resolveBookAccessState } from "./book-notice.js";
 import { getArticleImageUrl } from "../schema-validator.js";
 
 // Default APK download URL if not specifically configured on the book doc
@@ -201,9 +201,7 @@ export async function isUserUnlockedForBook(book) {
     const activeUser = getCachedAuthUser();
     if (isUserAdmin(activeUser)) return true;
 
-    const isPremium = isPremiumBook(book);
-    const price = isPremium ? (Number(book.price) || 49) : 0;
-    const isFree = !isPremium || price === 0;
+    const { isFree } = resolveBookAccessState(book);
 
     // Must be logged in with a valid Firebase UID for both Free and Paid books
     if (!activeUser || !activeUser.uid) return false;
@@ -639,10 +637,7 @@ export function showPaywallModal({ book, onUnlocked }) {
 
     const platform = getDevicePlatform();
     const isIOS = platform === "ios";
-    const isPremium = isPremiumBook(book);
-    const rawPrice = Number(book.price);
-    const price = !isNaN(rawPrice) && rawPrice > 0 ? rawPrice : (isPremium ? 49 : 0);
-    const isFree = !isPremium || price === 0;
+    const { price, isFree } = resolveBookAccessState(book);
     const rawTitle = String(book.title || "പുസ്തകം").replace(/[*_#~`]/g, "");
     const cleanTitle = rawTitle
         .replace(/&/g, "&amp;")
