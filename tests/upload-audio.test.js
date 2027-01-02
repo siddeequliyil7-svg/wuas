@@ -415,7 +415,7 @@ await test("admin.html and article.html use per-chapter audio & lock controls wi
     assert.match(articleHtml, /id="art-audio-player-wrap"/);
     assert.match(articleHtml, /!attachedArticles\.some\(ch => sanitizeVoiceAudioUrl\(ch\?\.audioUrl\)\) && sanitizeVoiceAudioUrl\(book\.audioUrl\)/);
     assert.match(articleHtml, /buildVoiceAudioPlayerHtml\(book\.audioUrl, cleanTitle\)/);
-    assert.match(articleHtml, /buildVoiceAudioPlayerHtml\(safeChapterAudioUrl, cleanArtTitle, \{ compact: true/);
+    assert.match(articleHtml, /const isLockedChapterAudio = Boolean\(article\.audioLocked === true\);/);
     assert.match(articleHtml, /buildLockedVoiceAudioPromptHtml/);
     assert.match(articleHtml, /ensureSingleActiveAudioPlayback\(\)/);
     assert.match(articleHtml, /syncArticleVoiceAudioPlayer\(article\.audioUrl/);

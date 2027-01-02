@@ -3,21 +3,25 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 
-test('Book chapter cards render as compact 56px-square minimalist rows without full-width poster banners', () => {
+test('Book chapter cards render as compact 68-72px square minimalist rows without full-width poster banners or Audio pills', () => {
     const css = fs.readFileSync(path.resolve(process.cwd(), 'styles.css'), 'utf-8');
     const articleHtml = fs.readFileSync(path.resolve(process.cwd(), 'article.html'), 'utf-8');
 
-    // Chapter thumbnail CSS must enforce compact square dimensions even on mobile (< 768px)
+    // Chapter thumbnail CSS must enforce compact 68px-72px square dimensions even on mobile (< 768px)
     assert.ok(!css.includes('.chapter-thumbnail { flex-basis: auto; width: 100%; max-width: none; }'), 'full-width mobile chapter banner rule removed');
     assert.ok(!css.includes('.book-light-chapter-row .chapter-thumbnail { flex: 0 0 min(40%, 140px);'), 'oversized 40% mobile thumbnail rule removed');
-    assert.ok(css.includes('flex: 0 0 56px;\n    width: 56px;\n    height: 56px;\n    max-width: 56px;\n    aspect-ratio: 1 / 1;'), 'compact 56x56 square chapter thumbnail defined');
+    assert.ok(css.includes('flex: 0 0 68px;\n    width: 68px;\n    height: 68px;\n    max-width: 68px;\n    aspect-ratio: 1 / 1;'), 'compact 68x68 square chapter thumbnail defined');
     assert.ok(css.includes('object-fit: cover;\n    object-position: top center;'), 'chapter thumbnail uses object-cover top framing');
 
-    // article.html must NOT inject parentBook cover posters or center-overlaid lock icons onto chapter thumbnails
+    // article.html must NOT inject parentBook cover posters, center lock overlays, or inline Audio pills on chapter cards
     assert.ok(!articleHtml.includes('if (!effectiveImg && !getDeferredImageAttributes(art) && parentBook)'), 'parentBook poster cover fallback removed from chapter rows');
     assert.ok(!articleHtml.includes('backdrop-blur-[1px] flex items-center justify-center text-white text-lg">🔒</div>'), 'giant image-overlay lock badge removed');
     assert.ok(articleHtml.includes('wuas-chapter-thumb-img w-full h-full object-cover object-top'), 'chapter row thumbnail uses compact top-cropped framing');
     assert.ok(articleHtml.includes('class="chapter-lock-icon inline-flex items-center'), 'lock icon renders only as small inline badge');
+    const chaptersFnStart = articleHtml.indexOf('function renderPaginatedChapters(');
+    const chaptersFnEnd = articleHtml.indexOf('function attachChapterPrefetch(');
+    const chaptersFnBody = articleHtml.slice(chaptersFnStart, chaptersFnEnd);
+    assert.ok(!chaptersFnBody.includes('buildVoiceAudioPlayerHtml(safeChapterAudioUrl'), 'Audio pill removed from chapter list cards');
 });
 
 test('Updates and editorial thumbnails preserve 4:3 framing, rounded-xl, and full-bleed fill without grey bars', () => {
