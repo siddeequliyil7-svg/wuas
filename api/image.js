@@ -67,7 +67,7 @@ function isDocPublished(fields = {}, docId = "") {
     const rawStatus = fields.status?.stringValue;
     if (typeof rawStatus !== "string") return false;
     const status = rawStatus.trim().toLowerCase();
-    if (status !== "published" && status !== "approved") return false;
+    if (status !== "published" && status !== "approved" && status !== "public") return false;
     const record = {
         id: docId,
         slug: fields.slug?.stringValue || "",
@@ -203,8 +203,16 @@ async function fetchArticleDoc(identifier, preferredCollection = "") {
                                 {
                                     fieldFilter: {
                                         field: { fieldPath: "status" },
-                                        op: "EQUAL",
-                                        value: { stringValue: "published" }
+                                        op: "IN",
+                                        value: {
+                                            arrayValue: {
+                                                values: [
+                                                    { stringValue: "published" },
+                                                    { stringValue: "approved" },
+                                                    { stringValue: "public" }
+                                                ]
+                                            }
+                                        }
                                     }
                                 }
                             ]
@@ -241,8 +249,16 @@ async function fetchArticleDoc(identifier, preferredCollection = "") {
                         where: {
                             fieldFilter: {
                                 field: { fieldPath: "status" },
-                                op: "EQUAL",
-                                value: { stringValue: "published" }
+                                op: "IN",
+                                value: {
+                                    arrayValue: {
+                                        values: [
+                                            { stringValue: "published" },
+                                            { stringValue: "approved" },
+                                            { stringValue: "public" }
+                                        ]
+                                    }
+                                }
                             }
                         },
                         limit: 100
@@ -297,6 +313,9 @@ async function isParentBookUnpublished(fields = {}, selfId = "") {
             try {
                 const firestoreUrl = `https://firestore.googleapis.com/v1/projects/${FIRESTORE_PROJECT_ID}/databases/(default)/documents/${col}/${encodeURIComponent(parentKey)}?key=${FIRESTORE_API_KEY}`;
                 const response = await fetch(firestoreUrl);
+                if (response.status === 403) {
+                    return true;
+                }
                 if (response.ok) {
                     const data = await response.json();
                     if (data && data.fields) {
@@ -318,10 +337,32 @@ async function isParentBookUnpublished(fields = {}, selfId = "") {
                     structuredQuery: {
                         from: [{ collectionId: col }],
                         where: {
-                            fieldFilter: {
-                                field: { fieldPath: "slug" },
-                                op: "IN",
-                                value: { arrayValue: { values: slugCands.slice(0, 10).map(s => ({ stringValue: s })) } }
+                            compositeFilter: {
+                                op: "AND",
+                                filters: [
+                                    {
+                                        fieldFilter: {
+                                            field: { fieldPath: "slug" },
+                                            op: "IN",
+                                            value: { arrayValue: { values: slugCands.slice(0, 10).map(s => ({ stringValue: s })) } }
+                                        }
+                                    },
+                                    {
+                                        fieldFilter: {
+                                            field: { fieldPath: "status" },
+                                            op: "IN",
+                                            value: {
+                                                arrayValue: {
+                                                    values: [
+                                                        { stringValue: "published" },
+                                                        { stringValue: "approved" },
+                                                        { stringValue: "public" }
+                                                    ]
+                                                }
+                                            }
+                                        }
+                                    }
+                                ]
                             }
                         },
                         limit: 1

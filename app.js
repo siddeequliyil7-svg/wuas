@@ -9,7 +9,8 @@ export { FALLBACK_ARTICLES, FALLBACK_BOOKS };
 import { db, doc, getDoc } from "./firebase-config.js";
 import { appendImageVersionParam, normalizeArticleDoc, parseTimestampMillis, getStoryUrl, getArticleImageUrl, getHomeCardImageUrl, sanitizeCategory } from "./schema-validator.js";
 import { fetchArticleSearchContent, fetchPublicCollections, getDeferredImageAttributes, installLazyFirestoreImages, scanImages, stripListHeavyFields, waitForContainerImages } from "./js/public-image-loader.js";
-import { filterPublicCollections, isExcludedPublicRecord, isPubliclyPublished } from "./js/public-status.js";
+import { canViewerAccessRecord, filterPublicCollections, getStatusMeta, isExcludedPublicRecord, isPubliclyPublished } from "./js/public-status.js";
+import { ADMIN_SESSION_KEY, getCachedAuthUser, getCurrentAuthSession, waitForInitialAuthState } from "./js/auth-system.js";
 import { syncReadingBg } from "./reading-theme.js";
 import { getBookChapterIds } from "./book-data.js";
 import { getSiteOrigin, getAbsoluteUrl, updatePageMeta, PRIMARY_DOMAIN } from "./site-config.js";
@@ -87,9 +88,21 @@ void syncReadingBg();
 /* ═══════════ Pre-bundled Fallback Data for 100% Uptime & Smooth Load ═══════════ */
 const CACHE_KEY = 'nuqtha_cached_articles_v18';
 let appDataPromise;
+let appDataPromiseSettled = false;
+let currentAuthSession = { user: null, isAdmin: false, idToken: "" };
+let authRefreshListenerBound = false;
 let lastRenderedFeedSignature = "";
 let bannerAutoPlayTimer = null;
 let wuasHeroAutoTimer = null;
+
+function buildAdminStatusBadgeHtml(record) {
+    if (!currentAuthSession?.isAdmin || !record || isPubliclyPublished(record)) return "";
+    const meta = getStatusMeta(record);
+    const isAdminsOnly = meta.status === "admins_only";
+    const badgeClass = isAdminsOnly ? "admin-status-badge--admins" : "admin-status-badge--draft";
+    const label = isAdminsOnly ? "Admins Only" : "Draft";
+    return `<span class="admin-status-badge ${badgeClass}" translate="no">${escapeHtml(label)}</span>`;
+}
 const VIDEOS_PAGE_SIZE = 12;
 const DARS_CLASSES_PAGE_SIZE = 24;
 const ARTICLES_PAGE_SIZE = 20;
@@ -422,7 +435,7 @@ function getVisibleCategories(articles = allArticles) {
     const byId = new Map(siteCategories.filter(category => category.slug !== "general").map(category => [category.slug, category]));
     const knownIds = new Set(byId.keys());
     articles.forEach(article => {
-        if (isBookEntity(article) || isChapterEntity(article) || !isPubliclyPublished(article)) return;
+        if (isBookEntity(article) || isChapterEntity(article) || !canViewerAccessRecord(article, currentAuthSession.isAdmin)) return;
         const slug = getArticleCategoryId(article);
         if (!slug || slug === "general" || knownIds.has(slug)) return;
         const name = String(article.category || "").trim() || slug;
@@ -641,6 +654,20 @@ function initApp() {
         switchToCategory(savedNavState.category, { skipHistory: true, skipScroll: true });
     }
     const dataPromise = initAppData();
+    if (!authRefreshListenerBound && typeof window !== "undefined") {
+        authRefreshListenerBound = true;
+        window.addEventListener("nuqtha_auth_changed", async () => {
+            try {
+                const nextSession = await getCurrentAuthSession({ waitIfCached: false }).catch(() => null);
+                const nextIsAdmin = Boolean(nextSession?.isAdmin && nextSession?.idToken);
+                const nextUid = String(nextSession?.user?.uid || "");
+                const prevUid = String(currentAuthSession?.user?.uid || "");
+                if (nextIsAdmin !== Boolean(currentAuthSession?.isAdmin) || (nextIsAdmin && nextUid !== prevUid)) {
+                    await initAppData({ forceRefresh: true });
+                }
+            } catch (_) {}
+        });
+    }
     if (hasPersistedRealCache || initialLoaded) {
         renderFeed();
         if (backReturn && savedNavState && Number(savedNavState.scrollY) > 0) {
@@ -1164,7 +1191,7 @@ function getBookCoverItems(items) {
     });
 
     return sortedItems.filter(book => {
-        if (!isPubliclyPublished(book) || !isBookEntity(book) || isChapterEntity(book) || chapterIds.has(book.id) || isExcludedDummyBookRecord(book) || isDeletedArticleRecord(book)) return false;
+        if (!canViewerAccessRecord(book, currentAuthSession.isAdmin) || !isBookEntity(book) || isChapterEntity(book) || chapterIds.has(book.id) || isExcludedDummyBookRecord(book) || isDeletedArticleRecord(book)) return false;
         const id = String(book.id || "").trim();
         const slug = String(book.slug || book.bookSlug || "").trim().toLowerCase();
         if ((id && seenIds.has(id)) || (slug && seenSlugs.has(slug)) ||
@@ -1656,10 +1683,31 @@ function restoreFallbackFields(article, fallbacksById, rawArticle = {}) {
     };
 }
 
-export function initAppData() {
+export function initAppData(options = {}) {
+    const forceRefresh = Boolean(options?.forceRefresh);
+    if (forceRefresh) {
+        appDataPromise = null;
+    }
     if (appDataPromise) return appDataPromise;
 
     appDataPromise = (async () => {
+        const hasStoredSession = Boolean(getCachedAuthUser()) ||
+            (typeof sessionStorage !== "undefined" && sessionStorage.getItem(ADMIN_SESSION_KEY) === "true");
+        if (hasStoredSession) {
+            await waitForInitialAuthState(2200).catch(() => null);
+        }
+        const resolvedAuthSession = await getCurrentAuthSession({ waitIfCached: false }).catch(() => ({
+            user: null,
+            isAdmin: false,
+            idToken: ""
+        }));
+        const isAdminViewer = Boolean(resolvedAuthSession?.isAdmin && resolvedAuthSession?.idToken);
+        currentAuthSession = {
+            user: resolvedAuthSession?.user || null,
+            isAdmin: isAdminViewer,
+            idToken: resolvedAuthSession?.idToken || ""
+        };
+
         try {
             const cachedHit = readArticlesListCache({ allowExpired: true });
             if (cachedHit && Array.isArray(cachedHit.data) && cachedHit.data.length > 0) {
@@ -1684,9 +1732,15 @@ export function initAppData() {
         }
 
         const previousRealArticles = (Array.isArray(allArticles) ? allArticles : [])
-            .filter(item => item && !item._isFallback && !SYNTHETIC_FALLBACK_APP_IDS.has(String(item.id || "").trim()) && isPubliclyPublished(item));
+            .filter(item => item && !item._isFallback && !SYNTHETIC_FALLBACK_APP_IDS.has(String(item.id || "").trim()) && canViewerAccessRecord(item, isAdminViewer));
 
-        const publicLists = await fetchPublicCollections();
+        const publicLists = isAdminViewer
+            ? await fetchPublicCollections({
+                includeRestricted: true,
+                authToken: currentAuthSession.idToken,
+                forceRefresh: true
+            })
+            : await fetchPublicCollections({ forceRefresh });
         const resolvedCategories = await getCategories({ forceRefresh: false }).catch(error => {
             const msg = String(error?.code || error?.message || "").toLowerCase();
             if (!msg.includes("429") && !msg.includes("resource-exhausted") && !msg.includes("quota")) {
@@ -1793,7 +1847,12 @@ export function initAppData() {
             return merged;
         };
 
-        const publicRecords = filterPublicCollections(publicLists.articles, publicLists.books);
+        const publicRecords = isAdminViewer
+            ? {
+                articles: (Array.isArray(publicLists.articles) ? publicLists.articles : []).filter(item => canViewerAccessRecord(item, true)),
+                books: (Array.isArray(publicLists.books) ? publicLists.books : []).filter(item => canViewerAccessRecord(item, true))
+            }
+            : filterPublicCollections(publicLists.articles, publicLists.books);
         const articlesAreFallback = Boolean(
             publicLists.articlesFromFallback === true ||
             (publicLists.articlesLive === false && isSyntheticFallbackAppSet(publicRecords.articles))
@@ -1912,9 +1971,15 @@ export function initAppData() {
             else combined[existingIndex] = mergeRichBookRecord(combined[existingIndex], book);
         });
 
-        const publishedCombined = combined.filter(item =>
-            isPubliclyPublished(item) && !isDeletedArticleRecord(item) && !isExcludedDummyBookRecord(item) && !isExcludedPublicRecord(item)
-        );
+        const bookByIdMap = new Map(combined.filter(isBookEntity).map(b => [b.id, b]));
+        const publishedCombined = combined.filter(item => {
+            const parentRefId = typeof item.bookId === "string" ? item.bookId : (typeof item.parentBookId === "string" ? item.parentBookId : "");
+            const parentBook = parentRefId ? (bookByIdMap.get(parentRefId) || null) : null;
+            return canViewerAccessRecord(item, isAdminViewer, parentBook) &&
+                !isDeletedArticleRecord(item) &&
+                !isExcludedDummyBookRecord(item) &&
+                !isExcludedPublicRecord(item);
+        });
         const cachedCategories = getCachedCategories();
         const baseCategories = (Array.isArray(resolvedCategories) && resolvedCategories.length > 0)
             ? resolvedCategories
@@ -1930,7 +1995,7 @@ export function initAppData() {
         const standalone = publishedCombined.filter(a => !isBookEntity(a) && !isChapterEntity(a));
         const booksAndChapters = publishedCombined.filter(a => isBookEntity(a) || isChapterEntity(a));
         allArticles = sortArticles([...deduplicateHomeArticles(standalone), ...booksAndChapters]);
-        const realToCache = allArticles.filter(item => !item._isFallback && !isExcludedPublicRecord(item));
+        const realToCache = allArticles.filter(item => !item._isFallback && !isExcludedPublicRecord(item) && isPubliclyPublished(item));
         if (realToCache.length > 0) {
             hasPersistedRealCache = true;
             safeCacheArticles(realToCache, {
@@ -1940,7 +2005,8 @@ export function initAppData() {
                 maxUpdatedAtMs: publicLists.maxUpdatedAtMs
             });
         }
-        renderFeed();
+        appDataPromiseSettled = true;
+        renderFeed({ force: forceRefresh });
         if (Array.isArray(publicLists.edgeAuthors) && publicLists.edgeAuthors.length > 0) {
             publicLists.edgeAuthors.forEach(authorDoc => {
                 if (!authorDoc || !authorDoc.name) return;
@@ -2038,6 +2104,7 @@ function computeFeedRenderSignature() {
             a.id || "",
             a.slug || "",
             a.title || "",
+            a.status || "",
             a.category || "",
             a.placement || "",
             a.priority ?? "",
@@ -2048,7 +2115,7 @@ function computeFeedRenderSignature() {
             a._isFallback ? "fb" : "live"
         ].join("~");
     }).join("|");
-    return `${currentCategory}::${(currentSearchQuery || "").trim()}::${categoryKey}::${articleKey}`;
+    return `${currentCategory}::${(currentSearchQuery || "").trim()}::${currentAuthSession?.isAdmin ? "admin" : "pub"}::${categoryKey}::${articleKey}`;
 }
 
 function renderFeed(options = {}) {
@@ -2391,7 +2458,7 @@ function getWuasStandaloneArticles(articles = allArticles) {
     return deduplicateHomeArticles(articles.filter(a =>
         !isDarsClassDoc(a) &&
         !isBookCoverItem(a) && !isChapter(a) &&
-        isPubliclyPublished(a) &&
+        canViewerAccessRecord(a, currentAuthSession.isAdmin) &&
         siteCategoryById.get(getArticleCategoryId(a))?.visible !== false
     ));
 }
@@ -2457,6 +2524,7 @@ function buildWuasHeroCarousel(slidesArticles) {
             </div>
             <div class="wuas-banner-scrim" aria-hidden="true"></div>
             <div class="wuas-banner-caption">
+                ${buildAdminStatusBadgeHtml(art)}
                 <h2 class="wuas-banner-title">${escapeHtml(cleanTitle)}</h2>
             </div>
         </a>`;
@@ -3592,7 +3660,10 @@ function buildFeaturedTopicArticleCard(art, _savedSet) {
                 ${thumbMarkup}
             </div>
             <div class="wuas-topic-featured-body">
-                ${catName ? `<span class="wuas-mag-cat">${escapeHtml(catName)}</span>` : ""}
+                <div class="flex items-center gap-2 flex-wrap">
+                    ${catName ? `<span class="wuas-mag-cat">${escapeHtml(catName)}</span>` : ""}
+                    ${buildAdminStatusBadgeHtml(art)}
+                </div>
                 <h3 class="wuas-topic-featured-title">${escapeHtml(cleanTitle)}</h3>
                 ${excerptText ? `<p class="wuas-topic-featured-excerpt">${escapeHtml(excerptText)}</p>` : ""}
                 ${authorName ? `<p class="wuas-mag-author">${escapeHtml(authorName)}</p>` : ""}
@@ -3612,7 +3683,10 @@ function buildMagazineArticleRow(art, _savedSet) {
     <article class="wuas-mag-row" data-id="${escapeHtml(art.id)}">
         <a href="${escapeHtml(storyUrl)}" class="wuas-mag-link">
             <div class="wuas-mag-body">
-                ${catName ? `<span class="wuas-mag-cat">${escapeHtml(catName)}</span>` : ""}
+                <div class="flex items-center gap-2 flex-wrap">
+                    ${catName ? `<span class="wuas-mag-cat">${escapeHtml(catName)}</span>` : ""}
+                    ${buildAdminStatusBadgeHtml(art)}
+                </div>
                 <h3 class="wuas-mag-title">${escapeHtml(cleanTitle)}</h3>
                 ${authorName ? `<p class="wuas-mag-author">${escapeHtml(authorName)}</p>` : ""}
             </div>
@@ -3997,7 +4071,7 @@ function pickFeaturedHomeBook(bookCovers = []) {
         !isDeletedArticleRecord(b) &&
         !isExcludedDummyBookRecord(b) &&
         !isExcludedPublicRecord(b) &&
-        isPubliclyPublished(b) &&
+        canViewerAccessRecord(b, currentAuthSession.isAdmin) &&
         stripMarkdown(b.title || "").trim() &&
         Boolean(getStoryUrl(b))
     );
@@ -4151,7 +4225,10 @@ function buildHomeDarkBandHtml({ videos = [], darsFolders = [], darsClasses = []
                         </div>
                     </div>
                     <div class="wuas-dark-book-info">
-                        <span class="wuas-dark-book-badge${isFree ? " is-free" : " is-premium"}">${isFree ? "Free Book" : "Premium Book"}</span>
+                        <div class="flex items-center gap-2 flex-wrap">
+                            <span class="wuas-dark-book-badge${isFree ? " is-free" : " is-premium"}">${isFree ? "Free Book" : "Premium Book"}</span>
+                            ${buildAdminStatusBadgeHtml(book)}
+                        </div>
                         <h3 class="wuas-dark-book-title">${escapeHtml(cleanTitle)}</h3>
                         ${metaLine ? `<p class="wuas-dark-book-meta tabular-nums">${escapeHtml(metaLine)}</p>` : ""}
                         ${book.transcription ? `<p class="wuas-dark-book-meta">📝 കേട്ടെഴുത്ത്: ${escapeHtml(book.transcription)}</p>` : ""}
@@ -4243,6 +4320,7 @@ function resolveAutoFallbackUpdates(videos = [], _darsFolders = [], _darsClasses
             kind: "existing",
             sourceType: "article",
             sourceId: a.id,
+            status: a.status,
             categoryLabel: catText || "Article",
             title: stripMarkdown(a.title || "").trim(),
             text: "",
@@ -4252,7 +4330,7 @@ function resolveAutoFallbackUpdates(videos = [], _darsFolders = [], _darsClasses
         });
     });
 
-    getBookCoverItems(allArticles.filter(isPubliclyPublished)).filter(b => !b._isFallback).forEach(b => {
+    getBookCoverItems(allArticles.filter(b => canViewerAccessRecord(b, currentAuthSession.isAdmin))).filter(b => !b._isFallback).forEach(b => {
         const dateMs = parseUpdateTimestampMs(b.publishedAt || b.createdAt || b.updatedAt || b.date || 0)
             || parseTimestampMillis(b);
         pushCandidate({
@@ -4260,6 +4338,7 @@ function resolveAutoFallbackUpdates(videos = [], _darsFolders = [], _darsClasses
             kind: "existing",
             sourceType: "book",
             sourceId: b.id,
+            status: b.status,
             categoryLabel: "Book",
             title: stripMarkdown(b.title || "").trim(),
             text: "",
@@ -4305,17 +4384,24 @@ function hydrateAdminUpdateItem(item, videos = [], _darsFolders = [], _darsClass
     if (st === "article" || st === "book") {
         const found = allArticles.find(a => a && a.id === item.sourceId);
         if (found) {
+            if (!canViewerAccessRecord(found, currentAuthSession.isAdmin)) {
+                return null;
+            }
             const catText = st === "book"
                 ? "Book"
                 : (found.category ? categoryLabel(normalizeCategoryName(found.category)) : "Article");
             return {
                 ...item,
+                status: found.status,
                 categoryLabel: item.categoryLabel || catText,
                 title: item.title || stripMarkdown(found.title || ""),
                 imageUrl: getSafeUpdateThumb(item.imageUrl || getHomeCardImageUrl(found, "") || getArticleImageUrl(found, "")),
                 link: getStoryUrl(found) || sanitizeUpdateLink(item.link || ""),
                 dateMs: item.dateMs || parseUpdateTimestampMs(found.publishedAt || found.createdAt || found.updatedAt || found.date || 0) || parseTimestampMillis(found)
             };
+        }
+        if (hasFirestoreContent || appDataPromiseSettled) {
+            return null;
         }
         return { ...item, link: sanitizeUpdateLink(item.link || ""), imageUrl: getSafeUpdateThumb(item.imageUrl || "") };
     }
@@ -4349,7 +4435,7 @@ async function renderHomeUpdatesInto(container) {
 
     try {
         const [setting, videos, darsResult] = await Promise.all([
-            fetchHomeUpdatesSetting(),
+            fetchHomeUpdatesSetting().catch(() => ({ items: [] })),
             (videosState.loaded && Array.isArray(videosState.items))
                 ? Promise.resolve(videosState.items)
                 : fetchVideos().then(items => {
@@ -4378,116 +4464,129 @@ async function renderHomeUpdatesInto(container) {
 
         // 1. LIGHT UPDATES SECTION — ONLY 2–3 latest Articles (exclude Books, Videos, and Darses completely)
         if (section && section.isConnected) {
-            const pickedArticles = [];
-            const seenArticleKeys = new Set();
-            const pushArticleCard = (entry) => {
-                if (!entry || pickedArticles.length >= 3) return;
-                if (isDarsUpdateItem(entry) || isBookUpdateItem(entry) || entry.sourceType !== "article") return;
-                const title = stripMarkdown(entry.title || "").trim();
-                if (!title) return;
-                const dedupeKey = entry.key || (entry.sourceId ? `article:${entry.sourceId}` : entry.link || title);
-                if (seenArticleKeys.has(dedupeKey)) return;
-                seenArticleKeys.add(dedupeKey);
-                pickedArticles.push(entry);
-            };
+            try {
+                const pickedArticles = [];
+                const seenArticleKeys = new Set();
+                const pushArticleCard = (entry) => {
+                    if (!entry || pickedArticles.length >= 3) return;
+                    if (isDarsUpdateItem(entry) || isBookUpdateItem(entry) || entry.sourceType !== "article") return;
+                    const title = stripMarkdown(entry.title || "").trim();
+                    if (!title) return;
+                    const dedupeKey = entry.key || (entry.sourceId ? `article:${entry.sourceId}` : entry.link || title);
+                    if (seenArticleKeys.has(dedupeKey)) return;
+                    seenArticleKeys.add(dedupeKey);
+                    pickedArticles.push(entry);
+                };
 
-            resolvedItems.filter(it => it && it.sourceType === "article" && !isDarsUpdateItem(it) && !isBookUpdateItem(it)).forEach(pushArticleCard);
-            autoItems.filter(it => it && it.sourceType === "article" && !isDarsUpdateItem(it) && !isBookUpdateItem(it)).forEach(pushArticleCard);
+                resolvedItems.filter(it => it && it.sourceType === "article" && !isDarsUpdateItem(it) && !isBookUpdateItem(it)).forEach(pushArticleCard);
+                autoItems.filter(it => it && it.sourceType === "article" && !isDarsUpdateItem(it) && !isBookUpdateItem(it)).forEach(pushArticleCard);
 
-            if (pickedArticles.length === 0) {
-                section.innerHTML = "";
+                if (pickedArticles.length === 0) {
+                    section.innerHTML = "";
+                    section.classList.add("hidden");
+                } else {
+                    section.innerHTML = `
+                    <div class="wuas-updates-light-inner">
+                        <div class="wuas-updates-head wuas-updates-head--light">
+                            <h2 class="wuas-updates-heading wuas-updates-heading--light">Updates</h2>
+                        </div>
+                        <div class="wuas-updates-list wuas-updates-list--light">
+                            ${pickedArticles.map(item => {
+                                const catLabel = item.categoryLabel || UPDATE_TYPE_LABELS[item.sourceType] || "Article";
+                                const dateText = formatUpdateDate(item.dateMs);
+                                const statusBadge = buildAdminStatusBadgeHtml(item);
+                                const fallbackSvg = UPDATE_FALLBACK_ICON_SVGS.article;
+                                const thumbHtml = item.imageUrl
+                                    ? `<div class="wuas-update-thumb wuas-update-thumb--light"><img src="${escapeHtml(item.imageUrl)}" alt="${escapeHtml(item.title)}" class="wuas-update-thumb-img" width="96" height="72" loading="lazy" decoding="async" onerror="this.parentElement.classList.add('wuas-update-thumb--fallback');this.remove();"></div>`
+                                    : `<div class="wuas-update-thumb wuas-update-thumb--light wuas-update-thumb--fallback" aria-hidden="true">${fallbackSvg}</div>`;
+                                const innerHtml = `
+                                    <div class="wuas-update-body">
+                                        <div class="flex items-center gap-2 flex-wrap">
+                                            <span class="wuas-update-type wuas-update-type--light">${escapeHtml(catLabel)}</span>
+                                            ${statusBadge}
+                                        </div>
+                                        <h3 class="wuas-update-title wuas-update-title--light">${escapeHtml(item.title)}</h3>
+                                        ${dateText ? `<span class="wuas-update-date wuas-update-date--light tabular-nums">${escapeHtml(dateText)}</span>` : ""}
+                                    </div>
+                                    ${thumbHtml}
+                                `;
+                                const href = sanitizeUpdateLink(item.link || "");
+                                if (!href) {
+                                    return `<div class="wuas-update-row wuas-update-row--light wuas-update-row--static">${innerHtml}</div>`;
+                                }
+                                const isExternal = /^https:\/\//i.test(href);
+                                return `<a class="wuas-update-row wuas-update-row--light" href="${escapeHtml(href)}"${isExternal ? ` target="_blank" rel="noopener noreferrer"` : ""}>${innerHtml}</a>`;
+                            }).join("")}
+                        </div>
+                    </div>`;
+                    section.classList.remove("hidden");
+                }
+            } catch (updatesErr) {
+                console.warn("[Updates] Light section render fallback:", updatesErr?.message || updatesErr);
                 section.classList.add("hidden");
-            } else {
-                section.innerHTML = `
-                <div class="wuas-updates-light-inner">
-                    <div class="wuas-updates-head wuas-updates-head--light">
-                        <h2 class="wuas-updates-heading wuas-updates-heading--light">Updates</h2>
-                    </div>
-                    <div class="wuas-updates-list wuas-updates-list--light">
-                        ${pickedArticles.map(item => {
-                            const catLabel = item.categoryLabel || UPDATE_TYPE_LABELS[item.sourceType] || "Article";
-                            const dateText = formatUpdateDate(item.dateMs);
-                            const fallbackSvg = UPDATE_FALLBACK_ICON_SVGS.article;
-                            const thumbHtml = item.imageUrl
-                                ? `<div class="wuas-update-thumb wuas-update-thumb--light"><img src="${escapeHtml(item.imageUrl)}" alt="${escapeHtml(item.title)}" class="wuas-update-thumb-img" width="96" height="72" loading="lazy" decoding="async" onerror="this.parentElement.classList.add('wuas-update-thumb--fallback');this.remove();"></div>`
-                                : `<div class="wuas-update-thumb wuas-update-thumb--light wuas-update-thumb--fallback" aria-hidden="true">${fallbackSvg}</div>`;
-                            const innerHtml = `
-                                <div class="wuas-update-body">
-                                    <span class="wuas-update-type wuas-update-type--light">${escapeHtml(catLabel)}</span>
-                                    <h3 class="wuas-update-title wuas-update-title--light">${escapeHtml(item.title)}</h3>
-                                    ${dateText ? `<span class="wuas-update-date wuas-update-date--light tabular-nums">${escapeHtml(dateText)}</span>` : ""}
-                                </div>
-                                ${thumbHtml}
-                            `;
-                            const href = sanitizeUpdateLink(item.link || "");
-                            if (!href) {
-                                return `<div class="wuas-update-row wuas-update-row--light wuas-update-row--static">${innerHtml}</div>`;
-                            }
-                            const isExternal = /^https:\/\//i.test(href);
-                            return `<a class="wuas-update-row wuas-update-row--light" href="${escapeHtml(href)}"${isExternal ? ` target="_blank" rel="noopener noreferrer"` : ""}>${innerHtml}</a>`;
-                        }).join("")}
-                    </div>
-                </div>`;
-                section.classList.remove("hidden");
             }
         }
 
         // 2. CONTINUOUS DARK SECTION — 2 Full-Width Inline Videos + 2 Dars Folders + 1 Physical Book Cover
         if (darkBand && darkBand.isConnected) {
-            const pickedVideos = [];
-            const seenVideoKeys = new Set();
-            const pushVideoCard = (entry) => {
-                if (!entry || pickedVideos.length >= 2) return;
-                const rawUrl = entry.videoMeta?.url || entry.link || "";
-                const parsedYt = parseYouTubeUrl(rawUrl);
-                const ytId = entry.videoMeta?.videoId || (parsedYt.valid ? parsedYt.videoId : "") || extractDarsYouTubeId(rawUrl);
-                const youtubeUrl = sanitizeHttpsUrl(parsedYt.valid ? parsedYt.canonicalUrl : rawUrl) || (ytId ? `https://www.youtube.com/watch?v=${ytId}` : "");
-                if (!youtubeUrl) return;
-                const dedupeKey = entry.sourceId || ytId || youtubeUrl;
-                if (seenVideoKeys.has(dedupeKey)) return;
-                seenVideoKeys.add(dedupeKey);
-                const thumbUrl = resolveBestYouTubeVideoThumb(entry.imageUrl || entry.videoMeta?.thumbnailUrl, ytId);
-                const title = stripMarkdown(entry.title || entry.videoMeta?.title || "Untitled Video").trim();
-                pickedVideos.push({
-                    id: entry.sourceId || entry.videoMeta?.id || "",
-                    title,
-                    youtubeUrl,
-                    ytId,
-                    thumbUrl,
-                    duration: entry.videoMeta?.duration || ""
+            try {
+                const pickedVideos = [];
+                const seenVideoKeys = new Set();
+                const pushVideoCard = (entry) => {
+                    if (!entry || pickedVideos.length >= 2) return;
+                    const rawUrl = entry.videoMeta?.url || entry.link || "";
+                    const parsedYt = parseYouTubeUrl(rawUrl);
+                    const ytId = entry.videoMeta?.videoId || (parsedYt.valid ? parsedYt.videoId : "") || extractDarsYouTubeId(rawUrl);
+                    const youtubeUrl = sanitizeHttpsUrl(parsedYt.valid ? parsedYt.canonicalUrl : rawUrl) || (ytId ? `https://www.youtube.com/watch?v=${ytId}` : "");
+                    if (!youtubeUrl) return;
+                    const dedupeKey = entry.sourceId || ytId || youtubeUrl;
+                    if (seenVideoKeys.has(dedupeKey)) return;
+                    seenVideoKeys.add(dedupeKey);
+                    const thumbUrl = resolveBestYouTubeVideoThumb(entry.imageUrl || entry.videoMeta?.thumbnailUrl, ytId);
+                    const title = stripMarkdown(entry.title || entry.videoMeta?.title || "Untitled Video").trim();
+                    pickedVideos.push({
+                        id: entry.sourceId || entry.videoMeta?.id || "",
+                        title,
+                        youtubeUrl,
+                        ytId,
+                        thumbUrl,
+                        duration: entry.videoMeta?.duration || ""
+                    });
+                };
+
+                resolvedItems.filter(it => it && it.sourceType === "video").forEach(pushVideoCard);
+                sortVideoItems((Array.isArray(videos) ? videos : []).filter(v => v && v.status === "published")).forEach(v => {
+                    pushVideoCard({
+                        sourceType: "video",
+                        sourceId: v.id,
+                        title: v.title,
+                        imageUrl: v.thumbnailUrl,
+                        link: v.url,
+                        videoMeta: v
+                    });
                 });
-            };
 
-            resolvedItems.filter(it => it && it.sourceType === "video").forEach(pushVideoCard);
-            sortVideoItems((Array.isArray(videos) ? videos : []).filter(v => v && v.status === "published")).forEach(v => {
-                pushVideoCard({
-                    sourceType: "video",
-                    sourceId: v.id,
-                    title: v.title,
-                    imageUrl: v.thumbnailUrl,
-                    link: v.url,
-                    videoMeta: v
+                const publishedFolders = sortDarsFolders(
+                    (Array.isArray(darsResult?.folders) ? darsResult.folders : []).filter(f => f && f.status === "published")
+                ).slice(0, 2);
+                const publishedClasses = (Array.isArray(darsResult?.classes) ? darsResult.classes : []).filter(c => c && c.status === "published");
+                const featuredBook = pickFeaturedHomeBook(getBookCoverItems(allArticles));
+
+                stopActiveInlineVideo();
+                const bandHtml = buildHomeDarkBandHtml({
+                    videos: pickedVideos,
+                    darsFolders: publishedFolders,
+                    darsClasses: publishedClasses,
+                    book: featuredBook,
+                    isLoading: false
                 });
-            });
-
-            const publishedFolders = sortDarsFolders(
-                (Array.isArray(darsResult?.folders) ? darsResult.folders : []).filter(f => f && f.status === "published")
-            ).slice(0, 2);
-            const publishedClasses = (Array.isArray(darsResult?.classes) ? darsResult.classes : []).filter(c => c && c.status === "published");
-            const featuredBook = pickFeaturedHomeBook(getBookCoverItems(allArticles));
-
-            stopActiveInlineVideo();
-            const bandHtml = buildHomeDarkBandHtml({
-                videos: pickedVideos,
-                darsFolders: publishedFolders,
-                darsClasses: publishedClasses,
-                book: featuredBook,
-                isLoading: false
-            });
-            darkBand.innerHTML = bandHtml;
-            darkBand.classList.toggle("hidden", !bandHtml);
-            if (bandHtml) {
-                wireHomeDarkBandInteractions(darkBand);
+                darkBand.innerHTML = bandHtml;
+                darkBand.classList.toggle("hidden", !bandHtml);
+                if (bandHtml) {
+                    wireHomeDarkBandInteractions(darkBand);
+                }
+            } catch (darkErr) {
+                console.warn("[HomeDarkBand] Dark band render fallback:", darkErr?.message || darkErr);
             }
         }
     } catch (_) {
@@ -4503,7 +4602,7 @@ function renderCategoryFeed(container, category) {
     const isBookCover = (a) => ((a.type || "").toUpperCase() === "BOOK" || (a.type || "").toLowerCase() === "free" || (a.type || "").toLowerCase() === "premium" || a.isBook === true) && !isChapter(a);
 
     const deduplicatedStandalone = deduplicateHomeArticles(allArticles.filter(a =>
-        isPubliclyPublished(a) && !isBookCover(a) && !isChapter(a)
+        canViewerAccessRecord(a, currentAuthSession.isAdmin) && !isBookCover(a) && !isChapter(a)
     ));
     const filtered = deduplicatedStandalone.filter(a => getArticleCategoryId(a) === targetNorm);
 
@@ -4894,8 +4993,9 @@ function buildCategoryFeaturedCard(art, theme = null) {
                 ${categoryImage}
                 <div class="absolute inset-0 bg-gradient-to-t from-black/70 via-black/15 to-transparent z-[2] pointer-events-none"></div>
                 <!-- Floating Category Label -->
-                <div class="absolute top-3 left-3 sm:top-4 sm:left-4 z-10">
+                <div class="absolute top-3 left-3 sm:top-4 sm:left-4 z-10 flex items-center gap-2">
                     ${categoryTag(art.category, { variant: 'category-featured-badge', theme: t })}
+                    ${buildAdminStatusBadgeHtml(art)}
                 </div>
             </div>
 
@@ -4958,7 +5058,10 @@ function buildFeaturedCard(art, eager = false) {
                 ${featuredImage}
             </div>
             <div class="wuas-editorial-lead-body">
-                <span class="wuas-editorial-kicker">${escapeHtml(catText)}</span>
+                <div class="flex items-center gap-2 flex-wrap">
+                    <span class="wuas-editorial-kicker">${escapeHtml(catText)}</span>
+                    ${buildAdminStatusBadgeHtml(art)}
+                </div>
                 <h2 class="featured-title wuas-editorial-lead-title" ${titleStyle}>
                     <a href="${getStoryUrl(art)}" class="stretched-card-link text-inherit">${cleanTitle}</a>
                 </h2>
@@ -4992,7 +5095,10 @@ function buildCompactRecentCard(art, theme = null) {
     <article class="compact-recent-card wuas-editorial-row group cursor-pointer" data-id="${art.id}">
         <div class="wuas-editorial-row-inner stretched-card-wrap">
             <div class="wuas-editorial-row-copy min-w-0 flex-1">
-                <span class="wuas-editorial-kicker">${escapeHtml(catText)}</span>
+                <div class="flex items-center gap-2 flex-wrap">
+                    <span class="wuas-editorial-kicker">${escapeHtml(catText)}</span>
+                    ${buildAdminStatusBadgeHtml(art)}
+                </div>
                 <h4 class="wuas-editorial-row-title line-clamp-2" ${titleStyle}>
                     <a href="${getStoryUrl(art)}" class="stretched-card-link text-inherit">${cleanTitle}</a>
                 </h4>
@@ -5315,7 +5421,7 @@ function getBookArticleCount(book, articles) {
 
 /* ═══════════ 2. BOOKS CATEGORY PAGE LAYOUT (WUAS Teal • Zero Dates) ═══════════ */
 function renderBooksCategoryFeed(container) {
-    const bookCovers = getBookCoverItems(allArticles.filter(isPubliclyPublished));
+    const bookCovers = getBookCoverItems(allArticles.filter(b => canViewerAccessRecord(b, currentAuthSession.isAdmin)));
 
     let html = `
     <div class="wuas-section-header wuas-section-header--centered">
@@ -5408,6 +5514,7 @@ function renderBooksCategoryFeed(container) {
                         ${bookCoverMarkup}
                     </div>
                     <div class="wuas-book-body">
+                        ${buildAdminStatusBadgeHtml(book)}
                         <h2 class="wuas-book-title">${escapeHtml(cleanTitle)}</h2>
                         ${volumeIssueLabel ? `<p class="wuas-book-meta tabular-nums">${volumeIssueLabel}</p>` : ""}
                         ${book.transcription ? `<p class="wuas-book-meta truncate">📝 കേട്ടെഴുത്ത്: ${escapeHtml(book.transcription)}</p>` : ""}
@@ -5440,8 +5547,12 @@ export async function loadBooksToFrontend() {
   if (!container) return;
 
   try {
-    const { books } = await fetchPublicCollections();
-    const visibleBooks = books.filter(isPubliclyPublished);
+    const authSession = await getCurrentAuthSession({ waitIfCached: true }).catch(() => ({ isAdmin: false, idToken: "" }));
+    const isAdminViewer = Boolean(authSession?.isAdmin && authSession?.idToken);
+    const { books } = isAdminViewer
+      ? await fetchPublicCollections({ includeRestricted: true, authToken: authSession.idToken, forceRefresh: true })
+      : await fetchPublicCollections();
+    const visibleBooks = books.filter(b => canViewerAccessRecord(b, isAdminViewer));
     container.innerHTML = "";
 
     if (visibleBooks.length === 0) {
@@ -5452,14 +5563,18 @@ export async function loadBooksToFrontend() {
     visibleBooks.forEach((book) => {
       const isPremium = book.type === 'premium' || book.isPremium === true;
       const targetUrl = book.slug ? `/book/${encodeURIComponent(book.slug)}` : `/article.html?id=${encodeURIComponent(book.id)}`;
+      const statusBadge = isAdminViewer && !isPubliclyPublished(book) ? buildAdminStatusBadgeHtml(book) : "";
 
       const card = document.createElement("div");
       card.className = "bg-white dark:bg-[#12141d] p-4 rounded-xl shadow border border-gray-100 dark:border-white/10 flex flex-col justify-between";
       card.innerHTML = `
         <div>
-          <span class="text-xs font-semibold px-2 py-0.5 rounded ${isPremium ? 'bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300' : 'bg-green-100 text-green-800 dark:bg-green-900/40 dark:text-green-300'}">
-            ${isPremium ? 'PREMIUM' : 'FREE'}
-          </span>
+          <div class="flex items-center gap-2 flex-wrap">
+            <span class="text-xs font-semibold px-2 py-0.5 rounded ${isPremium ? 'bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300' : 'bg-green-100 text-green-800 dark:bg-green-900/40 dark:text-green-300'}">
+              ${isPremium ? 'PREMIUM' : 'FREE'}
+            </span>
+            ${statusBadge}
+          </div>
           <h3 class="font-bold text-lg mt-2 text-gray-800 dark:text-white">${escapeHtml(book.title || 'Untitled Book')}</h3>
           <p class="text-sm text-gray-600 dark:text-slate-400">Author: ${escapeHtml(book.author || 'WUAS Press')}</p>
           ${book.transcription ? `<p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">📝 കേട്ടെഴുത്ത്: ${escapeHtml(book.transcription)}</p>` : ""}

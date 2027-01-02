@@ -1,6 +1,6 @@
 import { collection, db, firebaseConfig, getDocsFromCache } from "../firebase-config.js";
 import { appendImageVersionParam, extractImageCandidateStrings, getArticleImageUrl } from "../schema-validator.js";
-import { filterPublicCollections } from "./public-status.js";
+import { canViewerAccessRecord, filterPublicCollections, isPubliclyPublished } from "./public-status.js";
 import { FALLBACK_ARTICLE_ITEMS, FALLBACK_BOOKS } from "../fallback-data.js";
 import { cacheCategories, isValidCategoryId } from "./category-store.js";
 import {
@@ -159,10 +159,11 @@ function buildNormalizedListRecord(rawDoc, id, collectionName) {
     };
 }
 
-async function runStructuredListQuery(collectionName, { publishedOnly = true, signal, isTestRunner = false } = {}) {
+async function runStructuredListQuery(collectionName, { publishedOnly = true, authToken = "", signal, isTestRunner = false } = {}) {
     const documents = [];
     let offset = 0;
     const pageSize = 1000;
+    const cleanToken = typeof authToken === "string" ? authToken.trim() : "";
 
     while (true) {
         const statusWhere = publishedOnly
@@ -182,7 +183,8 @@ async function runStructuredListQuery(collectionName, { publishedOnly = true, si
                             arrayValue: {
                                 values: [
                                     { stringValue: "published" },
-                                    { stringValue: "approved" }
+                                    { stringValue: "approved" },
+                                    { stringValue: "public" }
                                 ]
                             }
                         }
@@ -196,17 +198,19 @@ async function runStructuredListQuery(collectionName, { publishedOnly = true, si
             limit: pageSize,
             offset
         };
+        const headers = { "Content-Type": "application/json" };
+        if (cleanToken) headers.Authorization = `Bearer ${cleanToken}`;
         const response = await queuedFirestoreFetch(
             `${REST_BASE}:runQuery?key=${encodeURIComponent(firebaseConfig.apiKey)}`,
             {
                 method: "POST",
-                headers: { "Content-Type": "application/json" },
+                headers,
                 body: JSON.stringify({ structuredQuery }),
                 signal
             },
             {
                 priority: PRIORITY_NORMAL,
-                dedupeKey: offset === 0 && !isTestRunner ? `firestore:runQuery:${collectionName}:${publishedOnly ? "pub" : "all"}` : "",
+                dedupeKey: offset === 0 && !isTestRunner ? `firestore:runQuery:${collectionName}:${publishedOnly ? "pub" : "all"}:${cleanToken ? "auth" : "anon"}` : "",
                 max429Retries: 0,
                 max5xxRetries: isTestRunner ? 0 : 1,
                 baseBackoffMs: 700,
@@ -220,7 +224,12 @@ async function runStructuredListQuery(collectionName, { publishedOnly = true, si
             err.status = 429;
             throw err;
         }
-        if (!response.ok) throw new Error(`Firestore list read failed (${response.status}) for ${collectionName}.`);
+        if (!response.ok) {
+            const err = new Error(`Firestore list read failed (${response.status}) for ${collectionName}.`);
+            err.status = response.status;
+            if (response.status === 403) err.isPermissionDenied = true;
+            throw err;
+        }
         const results = await response.json();
         const pageDocuments = (results || []).map(result => result.document).filter(Boolean);
 
@@ -309,7 +318,7 @@ function readLocalCollectionFallback(collectionName) {
     return [];
 }
 
-async function fetchCollection(collectionName, signal) {
+async function fetchCollection(collectionName, signal, { includeRestricted = false, authToken = "" } = {}) {
     const isTestRunner = typeof window !== "undefined" && Boolean(window.mocha);
     if (!isTestRunner && checkIsRateLimited({ scope: "normal" })) {
         const err = new Error(`Firestore list read skipped during 429 cooldown for ${collectionName}.`);
@@ -318,64 +327,59 @@ async function fetchCollection(collectionName, signal) {
         throw err;
     }
 
-    const publishedDocs = await runStructuredListQuery(collectionName, {
-        publishedOnly: true,
-        signal,
-        isTestRunner
-    });
-
-    if (isTestRunner) {
-        return publishedDocs;
-    }
-
-    // Legacy Firestore docs created before explicit status fields may lack status == "published".
-    // When few or zero docs are returned (common with legacy articles/books), recover unfiltered records
-    // and let filterPublicCollections safely exclude explicit drafts/reviews/hidden entries.
-    if ((publishedDocs.length === 0 || (collectionName === "books" && publishedDocs.length < 3)) &&
-        !checkIsRateLimited({ scope: "normal" })) {
+    const cleanToken = typeof authToken === "string" ? authToken.trim() : "";
+    if (!isTestRunner && includeRestricted && cleanToken) {
         try {
-            const legacyDocs = await runStructuredListQuery(collectionName, {
+            return await runStructuredListQuery(collectionName, {
                 publishedOnly: false,
+                authToken: cleanToken,
                 signal,
                 isTestRunner: false
             });
-            const mergedById = new Map(publishedDocs.map(doc => [doc.id, doc]));
-            legacyDocs.forEach(doc => {
-                if (doc?.id && !mergedById.has(doc.id)) {
-                    mergedById.set(doc.id, doc);
-                }
-            });
-            return Array.from(mergedById.values());
-        } catch (legacyErr) {
-            if (publishedDocs.length > 0) return publishedDocs;
-            throw legacyErr;
+        } catch (adminErr) {
+            if (adminErr?.status === 403 || adminErr?.isPermissionDenied) {
+                console.warn(`[NUQTHA Data] Admin ${collectionName} query denied (403); falling back to published query.`);
+            } else {
+                throw adminErr;
+            }
         }
     }
 
-    return publishedDocs;
+    // Never issue an unauthenticated unfiltered (publishedOnly: false) query: Firestore rules reject non-public lists with 403.
+    return await runStructuredListQuery(collectionName, {
+        publishedOnly: true,
+        authToken: cleanToken,
+        signal,
+        isTestRunner
+    });
 }
 
-async function fetchCollectionWithCache(collectionName, signal) {
+async function fetchCollectionWithCache(collectionName, signal, options = {}) {
     const isTestRunner = typeof window !== "undefined" && Boolean(window.mocha);
+    const includeRestricted = Boolean(options?.includeRestricted && options?.authToken);
     const load = async () => {
         try {
-            return await fetchCollection(collectionName, signal);
+            return await fetchCollection(collectionName, signal, options);
         } catch (error) {
             const rateLimited = isRateLimitError(error) || checkIsRateLimited({ scope: "normal" });
+            const permissionDenied = error?.status === 403 || error?.isPermissionDenied === true;
             if (!rateLimited) {
-                console.warn(`[NUQTHA Data] ${collectionName} list read failed; checking the local cache.`, error);
+                console.warn(`[NUQTHA Data] ${collectionName} list read failed; checking local fallback.`, error);
             }
             try {
                 const snapshot = await getDocsFromCache(collection(db, collectionName));
                 if (snapshot && snapshot.docs && snapshot.docs.length > 0) {
-                    return snapshot.docs.map(document => buildNormalizedListRecord(document.data(), document.id, collectionName));
+                    const cachedRecords = snapshot.docs.map(document => buildNormalizedListRecord(document.data(), document.id, collectionName));
+                    return includeRestricted
+                        ? cachedRecords.filter(r => canViewerAccessRecord(r, true))
+                        : cachedRecords.filter(r => isPubliclyPublished(r));
                 }
             } catch (cacheError) {
                 if (!rateLimited) {
                     console.warn(`[NUQTHA Data] ${collectionName} is unavailable in the local cache.`, cacheError);
                 }
             }
-            if (rateLimited && !isTestRunner) {
+            if ((rateLimited || permissionDenied) && !isTestRunner) {
                 const fallback = readLocalCollectionFallback(collectionName);
                 if (fallback.length > 0) {
                     return fallback;
@@ -384,7 +388,8 @@ async function fetchCollectionWithCache(collectionName, signal) {
             throw error;
         }
     };
-    return isTestRunner ? load() : dedupeInFlight(`firestore:collection:${collectionName}`, load);
+    const cacheKey = `firestore:collection:${collectionName}:${includeRestricted ? "admin" : "pub"}`;
+    return isTestRunner ? load() : dedupeInFlight(cacheKey, load);
 }
 
 function isCachedBookCandidate(item) {
@@ -506,7 +511,8 @@ async function fetchHomeFeedEndpoint({ signal, versionTag = "", forceRefresh = f
         const contentType = String(res.headers?.get?.("content-type") || "").toLowerCase();
         if (!contentType.includes("application/json")) return null;
         const json = await res.json();
-        if (!json || !Array.isArray(json.articles) || json.articles.length === 0) return null;
+        if (!json || !Array.isArray(json.articles) || !Array.isArray(json.books)) return null;
+        if (json.articles.length === 0 && json.books.length === 0) return null;
         return json;
     } catch (_) {
         return null;
@@ -515,19 +521,22 @@ async function fetchHomeFeedEndpoint({ signal, versionTag = "", forceRefresh = f
 
 export async function fetchPublicCollections(options = {}) {
     let forceRefresh = Boolean(options?.forceRefresh);
+    const authToken = typeof options?.authToken === "string" ? options.authToken.trim() : "";
+    const includeRestricted = Boolean(options?.includeRestricted && authToken);
     const isTestRunner = typeof window !== "undefined" && Boolean(window.mocha);
     const hasHttpOrigin = typeof window !== "undefined" &&
         typeof location !== "undefined" &&
         /^https?:$/i.test(String(location?.protocol || ""));
 
     const hasCachedInMem = Boolean(
+        !includeRestricted &&
         publicCollectionsCache &&
         ((publicCollectionsCache.articles?.length > 0 && publicCollectionsCache.books?.length > 0 &&
           publicCollectionsCache.articlesLive !== false && publicCollectionsCache.booksLive !== false &&
           !isSyntheticFallbackArticleCollection(publicCollectionsCache.articles)) ||
             checkIsRateLimited({ scope: "normal" }))
     );
-    const persistedCheck = (!forceRefresh && !isTestRunner && !hasCachedInMem)
+    const persistedCheck = (!includeRestricted && !forceRefresh && !isTestRunner && !hasCachedInMem)
         ? readTtlCache(PUBLIC_COLLECTIONS_CACHE_KEY, LIST_CACHE_TTL_MS, {
             validate: val => {
                 if (!val) return false;
@@ -544,18 +553,18 @@ export async function fetchPublicCollections(options = {}) {
 
     // Only check settings/meta before fetching if we have a warm cache to validate (or non-HTTP / test env).
     // On a cold HTTP browser visit, go straight to /api/home-feed in 1 single roundtrip with zero waterfall.
-    const remoteMeta = (!forceRefresh && !isTestRunner && (hasWarmCache || !hasHttpOrigin))
+    const remoteMeta = (!includeRestricted && !forceRefresh && !isTestRunner && (hasWarmCache || !hasHttpOrigin))
         ? await fetchContentMetaVersion({ isTestRunner }).catch(() => null)
         : null;
 
-    if (!forceRefresh && hasCachedInMem) {
+    if (!includeRestricted && !forceRefresh && hasCachedInMem) {
         if (!isCachedVersionStale(publicCollectionsCache, remoteMeta)) {
             return publicCollectionsCache;
         }
         invalidatePublicCollectionsCache();
         forceRefresh = true;
     }
-    if (!forceRefresh && !isTestRunner && persistedCheck?.data) {
+    if (!includeRestricted && !forceRefresh && !isTestRunner && persistedCheck?.data) {
         if (!isCachedVersionStale(persistedCheck.data, remoteMeta)) {
             const filteredCached = filterPublicCollections(persistedCheck.data.articles, persistedCheck.data.books);
             publicCollectionsCache = {
@@ -568,14 +577,16 @@ export async function fetchPublicCollections(options = {}) {
         invalidatePublicCollectionsCache();
         forceRefresh = true;
     }
-    if (!forceRefresh && publicCollectionsPromise) return publicCollectionsPromise;
+    if (!includeRestricted && !forceRefresh && publicCollectionsPromise) return publicCollectionsPromise;
 
-    const dedupeKey = forceRefresh ? "firestore:publicCollections:force" : "firestore:publicCollections";
+    const dedupeKey = includeRestricted
+        ? `firestore:publicCollections:admin:${forceRefresh ? "force" : "warm"}`
+        : (forceRefresh ? "firestore:publicCollections:force" : "firestore:publicCollections");
     const run = dedupeInFlight(dedupeKey, async () => {
         const controller = new AbortController();
         const timeout = setTimeout(() => controller.abort(), 15000);
         try {
-            if (hasHttpOrigin && !isTestRunner) {
+            if (!includeRestricted && hasHttpOrigin && !isTestRunner) {
                 const versionTag = remoteMeta?.exists
                     ? `${remoteMeta.articlesVersion || 0}_${remoteMeta.versionTs || remoteMeta.metaUpdatedAtMs || 0}`
                     : "";
@@ -623,8 +634,8 @@ export async function fetchPublicCollections(options = {}) {
 
             const liveMeta = remoteMeta || (!isTestRunner ? await fetchContentMetaVersion({ signal: controller.signal, isTestRunner }).catch(() => null) : null);
             const [articlesResult, booksResult] = await Promise.allSettled([
-                fetchCollectionWithCache("articles", controller.signal),
-                fetchCollectionWithCache("books", controller.signal)
+                fetchCollectionWithCache("articles", controller.signal, { includeRestricted, authToken }),
+                fetchCollectionWithCache("books", controller.signal, { includeRestricted, authToken })
             ]);
 
             let articles = articlesResult.status === "fulfilled" ? articlesResult.value : [];
@@ -633,10 +644,10 @@ export async function fetchPublicCollections(options = {}) {
             const booksLiveSuccess = booksResult.status === "fulfilled" && !isFallbackBookCollection(books);
 
             if (articlesResult.status === "rejected" && !isRateLimitError(articlesResult.reason) && !checkIsRateLimited({ scope: "normal" })) {
-                console.warn("[NUQTHA Data] Articles are unavailable; continuing with the remaining public data.", articlesResult.reason);
+                console.warn("[NUQTHA Data] Articles are unavailable; continuing with the remaining data.", articlesResult.reason);
             }
             if (booksResult.status === "rejected" && !isRateLimitError(booksResult.reason) && !checkIsRateLimited({ scope: "normal" })) {
-                console.warn("[NUQTHA Data] Books are unavailable; continuing with the remaining public data.", booksResult.reason);
+                console.warn("[NUQTHA Data] Books are unavailable; continuing with the remaining data.", booksResult.reason);
             }
 
             if (!isTestRunner && (!articlesLiveSuccess || !booksLiveSuccess)) {
@@ -660,11 +671,16 @@ export async function fetchPublicCollections(options = {}) {
                 }
             }
 
-            const hasPersistableArticles = articles.length > 0 && !articlesFromFallback && !isSyntheticFallbackArticleCollection(articles);
-            const hasPersistableBooks = books.length > 0 && !booksFromFallback && !isFallbackBookCollection(books);
+            const hasPersistableArticles = !includeRestricted && articles.length > 0 && !articlesFromFallback && !isSyntheticFallbackArticleCollection(articles);
+            const hasPersistableBooks = !includeRestricted && books.length > 0 && !booksFromFallback && !isFallbackBookCollection(books);
             const hasPersistableContent = hasPersistableArticles || hasPersistableBooks;
 
-            const filteredCollections = filterPublicCollections(articles, books);
+            const filteredCollections = includeRestricted
+                ? {
+                    articles: (Array.isArray(articles) ? articles : []).filter(item => canViewerAccessRecord(item, true)),
+                    books: (Array.isArray(books) ? books : []).filter(item => canViewerAccessRecord(item, true))
+                }
+                : filterPublicCollections(articles, books);
             const maxUpdatedAtMs = computeMaxUpdatedAtMillis([...filteredCollections.articles, ...filteredCollections.books]);
             const payload = {
                 ...filteredCollections,
@@ -676,9 +692,10 @@ export async function fetchPublicCollections(options = {}) {
                 metaVersion: liveMeta?.articlesVersion ?? 0,
                 versionTs: liveMeta?.versionTs ?? 0,
                 metaUpdatedAtMs: liveMeta?.metaUpdatedAtMs ?? 0,
-                maxUpdatedAtMs
+                maxUpdatedAtMs,
+                includeRestricted
             };
-            if (payload.hasFirestoreContent) {
+            if (!includeRestricted && payload.hasFirestoreContent) {
                 publicCollectionsCache = payload;
                 if (!isTestRunner) {
                     if (hasPersistableContent) {
@@ -703,7 +720,7 @@ export async function fetchPublicCollections(options = {}) {
         }
     });
 
-    if (!forceRefresh) {
+    if (!includeRestricted && !forceRefresh) {
         publicCollectionsPromise = run.finally(() => {
             if (publicCollectionsPromise === run) publicCollectionsPromise = null;
         });
@@ -741,7 +758,8 @@ export async function fetchArticleSearchContent() {
                                             arrayValue: {
                                                 values: [
                                                     { stringValue: "published" },
-                                                    { stringValue: "approved" }
+                                                    { stringValue: "approved" },
+                                                    { stringValue: "public" }
                                                 ]
                                             }
                                         }

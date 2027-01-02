@@ -322,6 +322,30 @@ export function isApprovedServerAdmin(authUser) {
     return false;
 }
 
+export async function hasFirestoreAdminRole(uid, idToken = "") {
+    const cleanUid = String(uid || "").trim();
+    if (!cleanUid) return false;
+    try {
+        const bearerToken = (await getServiceAccountAccessToken().catch(() => null)) || String(idToken || "").trim();
+        if (!bearerToken) return false;
+        const apiKey = getServerFirebaseApiKey();
+        const base = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(FIRESTORE_PROJECT_ID)}/databases/(default)/documents`;
+        const res = await fetch(`${base}/users/${encodeURIComponent(cleanUid)}?key=${encodeURIComponent(apiKey)}`, {
+            method: "GET",
+            headers: {
+                "Content-Type": "application/json",
+                Authorization: `Bearer ${bearerToken}`
+            }
+        });
+        if (!res.ok) return false;
+        const json = await res.json();
+        const parsed = decodeRestDocument(json, cleanUid);
+        return Boolean(parsed && parsed.role === "admin");
+    } catch (_) {
+        return false;
+    }
+}
+
 export async function tryGetAuthenticatedAdmin(req) {
     const token = extractBearerToken(req);
     if (!token) {
@@ -329,9 +353,13 @@ export async function tryGetAuthenticatedAdmin(req) {
     }
     try {
         const user = await verifyFirebaseIdToken(req);
+        let isAdmin = isApprovedServerAdmin(user);
+        if (!isAdmin && user?.uid) {
+            isAdmin = await hasFirestoreAdminRole(user.uid, user.idToken || token);
+        }
         return {
             user,
-            isAdmin: isApprovedServerAdmin(user)
+            isAdmin
         };
     } catch (_) {
         return { user: null, isAdmin: false };

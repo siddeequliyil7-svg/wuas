@@ -7,23 +7,31 @@ service cloud.firestore {
 
     function isApprovedAdmin() {
       return request.auth != null
-        && request.auth.token.email_verified == true
-        && request.auth.token.email in [
-          'sayyidsalman314@gmail.com',
-          'aboobakersiddeequliyil@gmail.com',
-          'admin@nuqtha.com',
-          'nuqtha.editor@gmail.com'
-        ];
+        && (
+          (
+            request.auth.token.email_verified == true
+            && request.auth.token.email in [
+              'sayyidsalman314@gmail.com',
+              'aboobakersiddeequliyil@gmail.com',
+              'admin@nuqtha.com',
+              'nuqtha.editor@gmail.com'
+            ]
+          )
+          || (
+            exists(/databases/$(database)/documents/users/$(request.auth.uid))
+            && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin'
+          )
+        );
     }
 
     function isPublished() {
-      return resource.data.get('status', '') in ['published', 'approved']
+      return resource.data.get('status', '') in ['published', 'approved', 'public']
         && resource.data.get('visible', true) != false;
     }
 
     function isValidArticleStatus(data) {
       return !data.keys().hasAny(['status'])
-        || data.status in ['draft', 'admins_only', 'published', 'approved'];
+        || data.status in ['draft', 'admins_only', 'published', 'approved', 'public'];
     }
 
     function incoming() {
@@ -141,7 +149,7 @@ service cloud.firestore {
       match /comments/{commentId} {
         function parentIsPublished() {
           let parentData = get(/databases/$(database)/documents/articles/$(articleId)).data;
-          return parentData.get('status', '') in ['published', 'approved']
+          return parentData.get('status', '') in ['published', 'approved', 'public']
             && parentData.get('visible', true) != false;
         }
 

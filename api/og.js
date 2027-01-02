@@ -98,7 +98,7 @@ function isPubliclyPublished(fields = {}, docId = "") {
     const status = fields.status?.stringValue;
     if (typeof status !== "string") return false;
     const normalized = status.trim().toLowerCase();
-    if (normalized !== "published" && normalized !== "approved") return false;
+    if (normalized !== "published" && normalized !== "approved" && normalized !== "public") return false;
     return !isExcludedPublicRecord({
         id: docId,
         slug: fields.slug?.stringValue || "",
@@ -226,8 +226,16 @@ async function fetchArticle(idOrSlug, bookSlug = "", includeDrafts = false) {
                                 {
                                     fieldFilter: {
                                         field: { fieldPath: "status" },
-                                        op: "EQUAL",
-                                        value: { stringValue: "published" }
+                                        op: "IN",
+                                        value: {
+                                            arrayValue: {
+                                                values: [
+                                                    { stringValue: "published" },
+                                                    { stringValue: "approved" },
+                                                    { stringValue: "public" }
+                                                ]
+                                            }
+                                        }
                                     }
                                 }
                             ]
@@ -274,8 +282,16 @@ async function fetchArticle(idOrSlug, bookSlug = "", includeDrafts = false) {
                         where: {
                             fieldFilter: {
                                 field: { fieldPath: "status" },
-                                op: "EQUAL",
-                                value: { stringValue: "published" }
+                                op: "IN",
+                                value: {
+                                    arrayValue: {
+                                        values: [
+                                            { stringValue: "published" },
+                                            { stringValue: "approved" },
+                                            { stringValue: "public" }
+                                        ]
+                                    }
+                                }
                             }
                         },
                         limit: 100

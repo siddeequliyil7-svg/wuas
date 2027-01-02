@@ -188,7 +188,8 @@ async function runHomeCollectionQuery(collectionName, publishedOnly = true) {
                         arrayValue: {
                             values: [
                                 { stringValue: "published" },
-                                { stringValue: "approved" }
+                                { stringValue: "approved" },
+                                { stringValue: "public" }
                             ]
                         }
                     }
@@ -211,7 +212,7 @@ async function runHomeCollectionQuery(collectionName, publishedOnly = true) {
         .map(row => row?.document)
         .filter(Boolean)
         .map(doc => slimRecordForHome(decodeFields(doc.fields || {}), doc.name.split("/").pop(), collectionName))
-        .filter(item => (item.status === "published" || item.status === "approved") && item.visible !== false);
+        .filter(item => (item.status === "published" || item.status === "approved" || item.status === "public") && item.visible !== false);
 }
 
 async function fetchMetaDoc() {
@@ -240,7 +241,7 @@ async function fetchCategoriesList() {
             const id = doc.name.split("/").pop();
             const f = decodeFields(doc.fields || {});
             const rawStatus = f.status !== undefined && f.status !== null ? String(f.status).trim().toLowerCase() : "";
-            if ((rawStatus && rawStatus !== "published" && rawStatus !== "approved") || f.visible === false) {
+            if ((rawStatus && rawStatus !== "published" && rawStatus !== "approved" && rawStatus !== "public") || f.visible === false) {
                 return null;
             }
             return {
@@ -266,7 +267,7 @@ async function fetchAuthorsLean() {
             const id = doc.name.split("/").pop();
             const f = decodeFields(doc.fields || {});
             const rawStatus = f.status !== undefined && f.status !== null ? String(f.status).trim().toLowerCase() : "";
-            if ((rawStatus && rawStatus !== "published" && rawStatus !== "approved") || f.visible === false) {
+            if ((rawStatus && rawStatus !== "published" && rawStatus !== "approved" && rawStatus !== "public") || f.visible === false) {
                 return null;
             }
             const photoUrl = normalizeImageString(f.photoUrl);

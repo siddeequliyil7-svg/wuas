@@ -545,6 +545,7 @@ async function runGetBookChapters(bookId, options = {}) {
             }
         }
 
+        let sawForbiddenBook = false;
         const hasEmbeddedChapterList = getEmbeddedChapterReferences(bookDoc).length > 0;
 
         if (!bookDoc || (!options.skipBookFetch && !hasEmbeddedChapterList)) {
@@ -571,6 +572,7 @@ async function runGetBookChapters(bookId, options = {}) {
                     2,
                     450
                 );
+                if (bookRes && bookRes.status === 403) sawForbiddenBook = true;
                 // 2. Fallback to articles collection
                 if (!bookRes || !bookRes.ok) {
                     bookRes = await fetchWithRetry(
@@ -585,6 +587,7 @@ async function runGetBookChapters(bookId, options = {}) {
                         2,
                         450
                     );
+                    if (bookRes && bookRes.status === 403) sawForbiddenBook = true;
                 }
                 if (bookRes && bookRes.ok) {
                     const bookJson = await bookRes.json();
@@ -592,11 +595,14 @@ async function runGetBookChapters(bookId, options = {}) {
                     bookDoc = { ...(bookDoc || {}), ...directDoc, isBook: true, type: "BOOK" };
                 }
             } catch (bErr) {
+                if (bErr?.status === 403 || /permission[- ]denied/i.test(String(bErr?.message || bErr?.code || ""))) {
+                    sawForbiddenBook = true;
+                }
                 console.warn("[BookData] Direct book fetch error:", bErr);
             }
         }
 
-        if (!bookDoc && options.includeFallback !== false) {
+        if (!bookDoc && options.includeFallback !== false && !sawForbiddenBook) {
             const normBookId = normalizeBookKey(bookId);
             const fallbackBooks = Array.isArray(FALLBACK_BOOKS) ? FALLBACK_BOOKS : [];
             const fallbackArticles = Array.isArray(FALLBACK_ARTICLES) ? FALLBACK_ARTICLES : [];
@@ -613,10 +619,18 @@ async function runGetBookChapters(bookId, options = {}) {
         }
 
         if (!bookDoc) {
-            throw new Error("പുസ്തകം കണ്ടെത്താനായില്ല.");
+            const notFoundErr = new Error(sawForbiddenBook ? "ഈ പുസ്തകം അഡ്മിൻമാർക്ക് മാത്രമായി പരിമിതപ്പെടുത്തിയിരിക്കുന്നു." : "പുസ്തകം കണ്ടെത്താനായില്ല.");
+            if (sawForbiddenBook) {
+                notFoundErr.isRestricted = true;
+                notFoundErr.code = "permission-denied";
+            }
+            throw notFoundErr;
         }
         if (!allowRestricted && !isPubliclyPublished(bookDoc) && bookDoc._isFallback !== true) {
-            throw new Error("ഈ പുസ്തകം നിലവിൽ ലഭ്യമല്ല.");
+            const restrictedErr = new Error("ഈ പുസ്തകം നിലവിൽ ലഭ്യമല്ല.");
+            restrictedErr.isRestricted = true;
+            restrictedErr.code = "permission-denied";
+            throw restrictedErr;
         }
 
         const chapterReferences = getEmbeddedChapterReferences(bookDoc);
@@ -714,7 +728,8 @@ async function runGetBookChapters(bookId, options = {}) {
                                     arrayValue: {
                                         values: [
                                             { stringValue: "published" },
-                                            { stringValue: "approved" }
+                                            { stringValue: "approved" },
+                                            { stringValue: "public" }
                                         ]
                                     }
                                 }
@@ -764,6 +779,7 @@ async function runGetBookChapters(bookId, options = {}) {
                     if (!res || !res.ok) {
                         const err = new Error(`Chapter relationship query failed (${res?.status || "no response"}).`);
                         err.status = res?.status || 0;
+                        if (res?.status === 403) err.isPermissionDenied = true;
                         throw err;
                     }
                     const json = await res.json();
@@ -837,6 +853,10 @@ async function runGetBookChapters(bookId, options = {}) {
                     }
                 });
                 if (mergedRows.length === 0 && hadFailure && lastFailure) {
+                    if (lastFailure?.isPermissionDenied || lastFailure?.status === 403) {
+                        console.warn("[BookData] Chapter relationship query denied (403); continuing with accessible chapters.");
+                        return [];
+                    }
                     throw lastFailure;
                 }
                 return mergedRows;
@@ -886,6 +906,7 @@ async function runGetBookChapters(bookId, options = {}) {
                     if (!item.document) return;
                     const parsed = parseFirestoreRestDoc(item.document);
                     if (parsed?.id) {
+                        parsed._verifiedLive = true;
                         poolMap.set(parsed.id, parsed);
                         if (!pool.some(p => p.id === parsed.id)) pool.push(parsed);
                     }
@@ -894,35 +915,51 @@ async function runGetBookChapters(bookId, options = {}) {
         }
 
         // Fetch missing documents explicitly listed on the book document.
-        if (chapterReferences.length > 0 && !checkIsRateLimited({ scope: "foreground" })) {
-            const missingIds = chapterReferences
+        const forbiddenChapterIds = new Set();
+        const isLivePublicArticleEntry = entry => Boolean(
+            entry &&
+            !entry._isFallback &&
+            entry.title &&
+            (entry._verifiedLive === true || entry._imageCollection === "articles")
+        );
+        const idsToFetchLive = (!allowRestricted && chapterReferences.length > 0)
+            ? chapterReferences.map(getChapterReferenceId).filter(id => id && !isLivePublicArticleEntry(poolMap.get(id)))
+            : chapterReferences
                 .map(getChapterReferenceId)
                 .filter(id => id && (!poolMap.has(id) || !poolMap.get(id).title));
+        const missingIds = Array.from(new Set(idsToFetchLive));
 
-            if (missingIds.length > 0) {
-                try {
-                    const apiKey = getFirebaseApiKey();
-                    const fetchedDocs = await Promise.allSettled(
-                        missingIds.map(id =>
-                            fetchWithRetry(
-                                `${FIRESTORE_REST_BASE}/articles/${encodeURIComponent(id)}?key=${encodeURIComponent(apiKey)}&${CHAPTER_LIST_FIELDS.map(field => `mask.fieldPaths=${encodeURIComponent(field)}`).join("&")}`,
-                                { signal: controller.signal, ...(authToken ? { headers: authHeaders } : {}) },
-                                2,
-                                250
-                            )
-                                .then(r => r && r.ok ? r.json() : null)
-                                .then(j => j ? parseFirestoreRestDoc(j, id) : null)
-                        )
-                    );
-                    fetchedDocs.forEach(res => {
-                        if (res.status === "fulfilled" && res.value && res.value.id) {
-                            poolMap.set(res.value.id, res.value);
-                            if (!pool.some(p => p.id === res.value.id)) pool.push(res.value);
-                        }
-                    });
-                } catch (mErr) {
-                    console.warn("[BookData] Missing chapter fetch fallback:", mErr);
-                }
+        if (chapterReferences.length > 0 && missingIds.length > 0 && !checkIsRateLimited({ scope: "foreground" })) {
+            try {
+                const apiKey = getFirebaseApiKey();
+                const fetchedDocs = await Promise.allSettled(
+                    missingIds.map(id =>
+                        fetchWithRetry(
+                            `${FIRESTORE_REST_BASE}/articles/${encodeURIComponent(id)}?key=${encodeURIComponent(apiKey)}&${CHAPTER_LIST_FIELDS.map(field => `mask.fieldPaths=${encodeURIComponent(field)}`).join("&")}`,
+                            { signal: controller.signal, ...(authToken ? { headers: authHeaders } : {}) },
+                            2,
+                            250
+                        ).then(async r => {
+                            if (r && r.status === 403) {
+                                forbiddenChapterIds.add(id);
+                                return null;
+                            }
+                            if (!r || !r.ok) return null;
+                            const json = await r.json();
+                            const parsed = json ? parseFirestoreRestDoc(json, id) : null;
+                            if (parsed) parsed._verifiedLive = true;
+                            return parsed;
+                        })
+                    )
+                );
+                fetchedDocs.forEach(res => {
+                    if (res.status === "fulfilled" && res.value && res.value.id) {
+                        poolMap.set(res.value.id, res.value);
+                        if (!pool.some(p => p.id === res.value.id)) pool.push(res.value);
+                    }
+                });
+            } catch (mErr) {
+                console.warn("[BookData] Missing chapter fetch fallback:", mErr);
             }
         }
 
@@ -935,6 +972,7 @@ async function runGetBookChapters(bookId, options = {}) {
         if (chapterReferences.length > 0) {
             chapterReferences.forEach((ch, idx) => {
                 const chId = getChapterReferenceId(ch);
+                if (!allowRestricted && chId && forbiddenChapterIds.has(chId)) return;
                 const found = chId ? poolMap.get(chId) : null;
                 if (found && (isExcludedPublicRecord(found) || hasConflictingExplicitBook(found, bookDoc) || isJunkChapterRecord(found))) return;
                 if (!found && typeof ch === "object" && ch && (isExcludedPublicRecord(ch) || hasConflictingExplicitBook(ch, bookDoc) || isJunkChapterRecord(ch))) return;

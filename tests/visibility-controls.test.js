@@ -171,15 +171,63 @@ test("6. Reader & book-data enforce visibility, pass authToken for verified admi
     assert.match(articleHtml, /reader-admin-preview-banner/);
 });
 
-test("7. Firestore rules, blueprint, image/og endpoints enforce admins_only & draft security", () => {
-    assert.match(firestoreRules, /function isPublished\(\)[\s\S]*resource\.data\.get\('status', ''\) in \['published', 'approved'\]/);
+const appJs = fs.readFileSync(path.resolve("app.js"), "utf8");
+const publicImageLoaderJs = fs.readFileSync(path.resolve("js/public-image-loader.js"), "utf8");
+const authSystemJs = fs.readFileSync(path.resolve("js/auth-system.js"), "utf8");
+const serverFirebaseJs = fs.readFileSync(path.resolve("js/server-firebase.js"), "utf8");
+const apiHomeFeedJs = fs.readFileSync(path.resolve("api/home-feed.js"), "utf8");
+
+test("7. Firestore rules, blueprint, image/og endpoints enforce admins_only & draft security + admin role check", () => {
+    assert.match(firestoreRules, /function isPublished\(\)[\s\S]*resource\.data\.get\('status', ''\) in \['published', 'approved', 'public'\]/);
     assert.match(firestoreRules, /function isValidArticleStatus\(data\)[\s\S]*'admins_only'/);
+    assert.match(firestoreRules, /get\(\/databases\/\$\(database\)\/documents\/users\/\$\(request\.auth\.uid\)\)\.data\.role == 'admin'/);
     assert.match(JSON.parse(blueprintJson).entities.Article.properties.status.enum.join(","), /admins_only/);
+    assert.match(JSON.parse(blueprintJson).entities.Article.properties.status.enum.join(","), /public/);
     assert.match(apiImageJs, /isParentBookUnpublished/);
     assert.match(apiOgJs, /isParentBookNonPublic/);
+    assert.match(apiHomeFeedJs, /"public"/);
 });
 
-test("8. Vercel Hobby Serverless Function count stays <= 12", () => {
+test("8. Auth & server admin verification consistently support email allowlist and users/{uid}.role == admin", () => {
+    assert.match(authSystemJs, /export async function waitForInitialAuthState/);
+    assert.match(authSystemJs, /export async function getCurrentAuthSession/);
+    assert.match(serverFirebaseJs, /async function hasFirestoreAdminRole/);
+    assert.match(serverFirebaseJs, /tryGetAuthenticatedAdmin/);
+});
+
+test("9. public-image-loader & book-data isolate 403/permission-denied errors and never issue unauthenticated unfiltered queries", () => {
+    assert.match(publicImageLoaderJs, /if \(!isTestRunner && includeRestricted && cleanToken\)/);
+    assert.match(publicImageLoaderJs, /err\.isPermissionDenied = true/);
+    assert.match(publicImageLoaderJs, /cacheKey = `firestore:collection:\$\{collectionName\}:\$\{includeRestricted \? "admin" : "pub"\}`/);
+    assert.match(publicImageLoaderJs, /if \(!includeRestricted && payload\.hasFirestoreContent\)/);
+    assert.match(publicImageLoaderJs, /Promise\.allSettled\(\[/);
+
+    assert.match(bookDataJs, /let sawForbiddenBook = false/);
+    assert.match(bookDataJs, /notFoundErr\.isRestricted = true/);
+    assert.match(bookDataJs, /err\.isPermissionDenied = true/);
+});
+
+test("10. Home (app.js) waits for auth resolution, renders admin badges, isolates Updates from Videos/Darses, and blocks restricted update leaks", () => {
+    assert.match(appJs, /await waitForInitialAuthState\(2200\)/);
+    assert.match(appJs, /includeRestricted:\s*true,\s*authToken:\s*authSession\.idToken,\s*forceRefresh:\s*true/);
+    assert.match(appJs, /function buildAdminStatusBadgeHtml\(/);
+    assert.match(appJs, /window\.addEventListener\("nuqtha_auth_changed"/);
+    assert.match(appJs, /canViewerAccessRecord\(item,\s*isAdminViewer,\s*parentBook\)/);
+    assert.match(appJs, /const realToCache = allArticles\.filter\(item => !item\._isFallback && !isExcludedPublicRecord\(item\) && isPubliclyPublished\(item\)\)/);
+    assert.match(appJs, /safeCacheArticles\(realToCache,/);
+    assert.match(appJs, /hydrateAdminUpdateItem[\s\S]*appDataPromiseSettled/);
+});
+
+test("11. Reader (article.html) resolves Firestore admin role, avoids unfiltered anon queries, shows restricted fallback card, and reloads on auth change", () => {
+    assert.match(articleHtml, /async function hasFirestoreAdminRoleForUser/);
+    assert.match(articleHtml, /await waitForInitialAuthState\(2200\)/);
+    assert.match(articleHtml, /lightweight_articles_admin/);
+    assert.match(articleHtml, /id="reader-restricted-card"/);
+    assert.match(articleHtml, /window\.addEventListener\("nuqtha_auth_changed"/);
+    assert.doesNotMatch(articleHtml, /Fallback: also match by slug without status filter/);
+});
+
+test("12. Vercel Hobby Serverless Function count stays <= 12", () => {
     const walkJs = (dir) => {
         const entries = fs.readdirSync(dir, { withFileTypes: true });
         return entries.flatMap(entry => {
@@ -193,3 +241,4 @@ test("8. Vercel Hobby Serverless Function count stays <= 12", () => {
 });
 
 console.log(`\nTotal passed: ${passed}`);
+

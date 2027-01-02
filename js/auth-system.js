@@ -323,6 +323,16 @@ function mergeStoredProfileFields(baseProfile, storedProfile, options = {}) {
     if (storedProfile.updatedAt) {
         merged.updatedAt = storedProfile.updatedAt;
     }
+    if (storedProfile.role === "admin" || storedProfile.isAdmin === true) {
+        merged.role = "admin";
+        merged.isAdmin = true;
+    } else if (merged.isAdmin || checkIsAdminUser(merged)) {
+        merged.role = "admin";
+        merged.isAdmin = true;
+    } else {
+        merged.role = merged.role || "reader";
+        merged.isAdmin = false;
+    }
 
     return merged;
 }
@@ -562,12 +572,34 @@ function ensureRealtimeSessionWatcher(uid) {
 
 const authStateSubscribers = new Set();
 let authInitPromise = null;
+let initialAuthSettled = false;
+let initialAuthSettledPromise = null;
+let resolveInitialAuthSettled = null;
+
+function ensureInitialAuthSettledPromise() {
+    if (!initialAuthSettledPromise) {
+        initialAuthSettledPromise = new Promise(resolve => {
+            resolveInitialAuthSettled = resolve;
+        });
+    }
+    return initialAuthSettledPromise;
+}
+
+function markInitialAuthSettled(profile) {
+    initialAuthSettled = true;
+    if (typeof resolveInitialAuthSettled === "function") {
+        const resolver = resolveInitialAuthSettled;
+        resolveInitialAuthSettled = null;
+        resolver(profile ?? null);
+    }
+}
 
 /**
  * Lazily loads Firebase Auth and registers the authoritative onAuthStateChanged listener
  */
 export function ensureAuthInitialized() {
     if (authInitPromise) return authInitPromise;
+    ensureInitialAuthSettledPromise();
 
     authInitPromise = loadFirebaseAuth().then(({ auth, onAuthStateChanged }) => {
         onAuthStateChanged(auth, async (firebaseUser) => {
@@ -582,6 +614,7 @@ export function ensureAuthInitialized() {
                 if (firestoreProfile) {
                     const sessionCheck = await validateDeviceSession(firebaseUser.uid, firestoreProfile);
                     if (!sessionCheck.valid) {
+                        markInitialAuthSettled(null);
                         authStateSubscribers.forEach(cb => { try { cb(null); } catch (_) {} });
                         return;
                     }
@@ -592,6 +625,7 @@ export function ensureAuthInitialized() {
                     await claimActiveDeviceSession(profile, { rotate: false });
                 }
 
+                markInitialAuthSettled(profile);
                 ensureRealtimeSessionWatcher(firebaseUser.uid);
                 try {
                     recordUserLoginSession(profile, { existingProfile: firestoreProfile }).catch(() => {});
@@ -599,12 +633,14 @@ export function ensureAuthInitialized() {
             } else {
                 stopSessionWatch();
                 safeSaveAuthUser(null);
+                markInitialAuthSettled(null);
                 authStateSubscribers.forEach(cb => { try { cb(null); } catch (_) {} });
             }
         });
         return auth;
     }).catch(err => {
         console.warn("[Auth] Failed to initialize auth state listener:", err);
+        markInitialAuthSettled(null);
         authInitPromise = null;
         throw err;
     });
@@ -613,15 +649,99 @@ export function ensureAuthInitialized() {
 }
 
 /**
+ * Waits for Firebase Auth + Firestore role resolution when a cached/admin session is active (0ms for anonymous guests).
+ */
+export async function waitForInitialAuthState(timeoutMs = 2200) {
+    const cached = getCachedAuthUser();
+    let hasAdminMarker = false;
+    try {
+        hasAdminMarker = typeof sessionStorage !== "undefined" && sessionStorage.getItem(ADMIN_SESSION_KEY) === "true";
+    } catch (_) {}
+
+    if (!cached && !hasAdminMarker && !authInitPromise) {
+        return null;
+    }
+
+    if (initialAuthSettled) {
+        return getCachedAuthUser();
+    }
+
+    const settledPromise = ensureInitialAuthSettledPromise();
+    ensureAuthInitialized().catch(() => {});
+
+    const cleanTimeout = Number.isFinite(Number(timeoutMs)) ? Math.max(0, Number(timeoutMs)) : 2200;
+    if (cleanTimeout <= 0) {
+        return getCachedAuthUser();
+    }
+
+    return Promise.race([
+        settledPromise,
+        new Promise(resolve => setTimeout(() => resolve(getCachedAuthUser()), cleanTimeout))
+    ]).catch(() => getCachedAuthUser());
+}
+
+/**
+ * Returns normalized auth session { user, isAdmin, idToken } with a fresh Firebase ID token when signed in.
+ */
+export async function getCurrentAuthSession(options = {}) {
+    const waitIfCached = options.waitIfCached !== false;
+    if (waitIfCached) {
+        await waitForInitialAuthState(options.timeoutMs ?? 2200);
+    }
+
+    const cached = getCachedAuthUser();
+    let hasAdminMarker = false;
+    try {
+        hasAdminMarker = typeof sessionStorage !== "undefined" && sessionStorage.getItem(ADMIN_SESSION_KEY) === "true";
+    } catch (_) {}
+
+    let firebaseUser = null;
+    let idToken = "";
+    if (cached || hasAdminMarker || authInitPromise) {
+        try {
+            const { auth } = await loadFirebaseAuth();
+            firebaseUser = auth?.currentUser || null;
+            if (firebaseUser) {
+                idToken = await firebaseUser.getIdToken();
+            }
+        } catch (_) {}
+    }
+
+    const mergedUser = firebaseUser
+        ? mergeStoredProfileFields(mapFirebaseUser(firebaseUser), cached)
+        : cached;
+    const isAdmin = Boolean(
+        hasAdminMarker ||
+        (mergedUser && (mergedUser.isAdmin === true || mergedUser.role === "admin" || checkIsAdminUser(mergedUser)))
+    );
+
+    return {
+        user: mergedUser || null,
+        isAdmin: Boolean(isAdmin && (idToken || mergedUser)),
+        idToken
+    };
+}
+
+/**
  * Sets up the Firebase Auth state change listener.
- * Synchronously dispatches cached profile (0ms) and defers SDK init until load + idle or explicit user interaction.
+ * Synchronously dispatches cached profile (0ms); initializes immediately if signed in or admin, else defers until idle.
  */
 export function initAuthStateListener(onUserChange) {
     // Dispatch cached state immediately to eliminate UI flicker
     const cached = getCachedAuthUser();
+    let hasAdminMarker = false;
+    try {
+        hasAdminMarker = typeof sessionStorage !== "undefined" && sessionStorage.getItem(ADMIN_SESSION_KEY) === "true";
+    } catch (_) {}
+
     if (typeof onUserChange === "function") {
         authStateSubscribers.add(onUserChange);
         onUserChange(cached);
+    }
+
+    if (cached || hasAdminMarker) {
+        ensureAuthInitialized().catch(() => {});
+        return;
     }
 
     if (typeof window !== "undefined") {
